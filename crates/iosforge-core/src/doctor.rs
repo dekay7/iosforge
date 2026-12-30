@@ -55,6 +55,10 @@ fn disk_free_gb(path: &Path) -> Option<f64> {
             }
         }
     }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
     None
 }
 

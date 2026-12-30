@@ -1103,11 +1103,10 @@ pub fn open_browser_window(url: &str) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn cancel_kills_the_whole_process_tree() {
         use std::os::unix::fs::PermissionsExt;
