@@ -1,7 +1,9 @@
 //! Subprocess, hashing, and terminal output helpers.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -22,16 +24,46 @@ impl CmdOutput {
     }
 }
 
+thread_local! {
+    /// While set, messages and command output on this thread are also kept in this file.
+    static LOG: RefCell<Option<File>> = const { RefCell::new(None) };
+}
+
+/// Run `work` and keep everything it prints, command output included, in `path`.
+pub fn with_log<T>(path: &Path, work: impl FnOnce() -> T) -> Result<T> {
+    let _ = std::fs::remove_file(path);
+    let file = File::options()
+        .create(true)
+        .append(true)
+        .read(true)
+        .open(path)?;
+    LOG.with(|log| *log.borrow_mut() = Some(file));
+    let result = work();
+    LOG.with(|log| *log.borrow_mut() = None);
+    Ok(result)
+}
+
+fn log_line(line: &str) {
+    LOG.with(|log| {
+        if let Some(file) = log.borrow_mut().as_mut() {
+            let _ = writeln!(file, "{line}");
+        }
+    });
+}
+
 pub fn info(msg: &str) {
     println!("==> {msg}");
+    log_line(&format!("==> {msg}"));
 }
 
 pub fn ok(msg: &str) {
     println!("ok      {msg}");
+    log_line(&format!("ok      {msg}"));
 }
 
 pub fn warn(msg: &str) {
     eprintln!("warn    {msg}");
+    log_line(&format!("warn    {msg}"));
 }
 
 pub fn err(msg: &str) {
@@ -63,6 +95,15 @@ pub fn run_cmd(
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::piped());
     }
+    // Write straight to the log file. A pipe would never close if the command leaves a
+    // background process behind, as booting the simulator does.
+    let mut log = None;
+    if !capture {
+        if let Some(file) = LOG.with(|log| log.borrow().as_ref().and_then(|f| f.try_clone().ok())) {
+            cmd.stdout(file.try_clone()?).stderr(file.try_clone()?);
+            log = Some((file.metadata()?.len(), file));
+        }
+    }
 
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
@@ -83,6 +124,11 @@ pub fn run_cmd(
     let output = child
         .wait_with_output()
         .map_err(|e| ForgeError::new(format!("Failed waiting for {program}: {e}")))?;
+
+    if let Some((start, mut file)) = log {
+        file.seek(SeekFrom::Start(start))?;
+        let _ = std::io::copy(&mut file, &mut std::io::stdout());
+    }
 
     let code = output.status.code().unwrap_or(1);
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();

@@ -122,12 +122,12 @@ iosforge adopt --with-workflows
 | `iosforge build [--target simulator\|device]` | Runs XcodeGen and `xtool dev build`, then verifies the built `.app` bundle |
 | `iosforge sim setup` | Installs `x86Sim`, fetches the iOS runtime and test platform, and creates a simulated iPhone |
 | `iosforge sim hub` | Starts the `x86Sim` web UI at `http://127.0.0.1:7380` (works from Windows browsers via WSL 2) |
-| `iosforge sim test [--only-testing ...]` | Builds the rig scheme, boots the simulator, runs XCTest bundles and UI tests, and shuts down cleanly |
+| `iosforge sim test [--only-testing ...]` | Builds the rig scheme, boots the simulator, runs XCTest bundles and UI tests, and shuts down cleanly. Fails if a filter matches no test |
 | `iosforge sim ui <args...>` | Drives the simulator (`snapshot`, `tap`, `set-value`, `privacy grant ...`, `launch`) |
 | `iosforge sim screenshot <out.png>` | Captures a screenshot from the running simulator |
-| `iosforge watch install\|run\|status` | Runs automated checks and cached simulator tests on every new local branch commit |
+| `iosforge watch install\|run\|status` | Runs automated checks and cached simulator tests on every new local branch commit. A failure is retried once; `watch run --retry-failed` tries again |
 | `iosforge signing request\|store\|asc\|status` | Generates local RSA key and CSR, converts `.cer` to `.p12`, and uploads all 5 TestFlight GitHub Secrets |
-| `iosforge deploy [--workflow ...] [--main] [--dry-run]` | Secret-leak guard plus ephemeral CI snapshot verification or clean `--main` TestFlight release |
+| `iosforge deploy [--workflow ...] [--main] [--dry-run]` | Secret-leak guard, then a macOS CI check of your current files on a temporary branch (`ci-macos.yml`), or with `--main` a TestFlight release (`deploy.yml`) |
 | `iosforge xtool ...` / `iosforge x86sim ...` | Direct pass-through to managed tools with `PATH` pre-configured |
 
 ---

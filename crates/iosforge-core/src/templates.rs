@@ -224,14 +224,8 @@ pub fn render_export_options_plist(team_id: &str) -> String {
     )
 }
 
-pub fn render_ci_linux_workflow(name: &str, swift_packages: &[String]) -> String {
-    let default_pkg = format!("Packages/{name}Core");
-    let pkgs: Vec<&str> = if swift_packages.is_empty() {
-        vec![default_pkg.as_str()]
-    } else {
-        swift_packages.iter().map(|s| s.as_str()).collect()
-    };
-    let steps = pkgs
+pub fn render_ci_linux_workflow(swift_packages: &[String]) -> String {
+    let steps = swift_packages
         .iter()
         .map(|p| format!("      - run: swift test --package-path {p}"))
         .collect::<Vec<_>>()
@@ -262,7 +256,7 @@ jobs:
     )
 }
 
-pub fn render_ci_macos_workflow(name: &str) -> String {
+pub fn render_ci_macos_workflow(name: &str, scheme: &str) -> String {
     format!(
         r#"name: ci-macos
 
@@ -314,16 +308,16 @@ jobs:
       - name: Build and test
         run: |
           xcodebuild test \
-            -project {name}.xcodeproj \
-            -scheme {name} \
+            -project "{name}.xcodeproj" \
+            -scheme "{scheme}" \
             -destination "platform=iOS Simulator,name=$SIM_NAME" \
             -derivedDataPath build/DerivedData \
-            -resultBundlePath build/{name}.xcresult \
+            -resultBundlePath "build/{name}.xcresult" \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Zero-test guard
         run: |
-          xcrun xcresulttool get test-results summary --path build/{name}.xcresult > build/summary.json
+          xcrun xcresulttool get test-results summary --path "build/{name}.xcresult" > build/summary.json
           python3 -c '
           import json
           total = json.load(open("build/summary.json")).get("totalTestCount") or 0
@@ -336,20 +330,34 @@ jobs:
 
 pub fn render_deploy_workflow(
     name: &str,
+    scheme: &str,
+    app_name: &str,
     swift_packages: &[String],
     export_options: &str,
 ) -> String {
-    let default_pkg = format!("Packages/{name}Core");
-    let pkgs: Vec<&str> = if swift_packages.is_empty() {
-        vec![default_pkg.as_str()]
+    // Without a package that runs on Linux there is nothing to test before the Mac build.
+    let (core_job, needs) = if swift_packages.is_empty() {
+        (String::new(), "")
     } else {
-        swift_packages.iter().map(|s| s.as_str()).collect()
+        let steps: String = swift_packages
+            .iter()
+            .map(|p| format!("      - run: swift test --package-path {p}\n"))
+            .collect();
+        (
+            format!(
+                r#"  core:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+{steps}
+"#
+            ),
+            "    needs: [core]\n",
+        )
     };
-    let core_steps = pkgs
-        .iter()
-        .map(|p| format!("      - run: swift test --package-path {p}"))
-        .collect::<Vec<_>>()
-        .join("\n");
 
     format!(
         r#"name: deploy
@@ -374,18 +382,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  core:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    container: swift:6.2
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-{core_steps}
-
-  testflight:
-    needs: [core]
-    if: success() && github.ref == 'refs/heads/main'
+{core_job}  testflight:
+{needs}    if: success() && github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 25
     steps:
@@ -444,11 +442,11 @@ jobs:
           BUILD_NUMBER: ${{{{ github.run_number }}}}
         run: |
           xcodebuild archive \
-            -project {name}.xcodeproj \
-            -scheme {name} \
+            -project "{name}.xcodeproj" \
+            -scheme "{scheme}" \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            -archivePath build/{name}.xcarchive \
+            -archivePath "build/{name}.xcarchive" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
@@ -459,7 +457,7 @@ jobs:
         env:
           BUILD_NUMBER: ${{{{ github.run_number }}}}
         run: |
-          PLIST="build/{name}.xcarchive/Products/Applications/{name}.app/Info.plist"
+          PLIST="build/{name}.xcarchive/Products/Applications/{app_name}.app/Info.plist"
           BUILD="$(plutil -extract CFBundleVersion raw "$PLIST")"
           SHORT="$(plutil -extract CFBundleShortVersionString raw "$PLIST")"
           echo "CFBundleVersion: $BUILD"
@@ -475,7 +473,7 @@ jobs:
           ASC_ISSUER_ID: ${{{{ secrets.ASC_ISSUER_ID }}}}
         run: |
           xcodebuild -exportArchive \
-            -archivePath build/{name}.xcarchive \
+            -archivePath "build/{name}.xcarchive" \
             -exportOptionsPlist {export_options} \
             -exportPath build/export \
             -allowProvisioningUpdates \
@@ -493,5 +491,25 @@ jobs:
 }
 
 pub fn render_project_gitignore() -> &'static str {
-    "*.xcodeproj/\nbuild/\nxtool/\n.build/\n.bsp/\nproject.rig.yml\nxtool.yml\n.DS_Store\n*.p8\n*.p12\n*.cer\n*.mobileprovision\nAuthKey_*\n.env\n"
+    "*.xcodeproj/\nbuild/\nxtool/\n.build/\n.bsp/\n.iosforge-rig.yml\nxtool.yml\n.DS_Store\n*.p8\n*.p12\n*.cer\n*.mobileprovision\nAuthKey_*\n.env\n"
+}
+
+pub const APP_ICON_PNG: &[u8] = include_bytes!("../assets/AppIcon.png");
+
+pub fn render_app_icon_contents() -> &'static str {
+    r#"{
+  "images" : [
+    {
+      "filename" : "AppIcon.png",
+      "idiom" : "universal",
+      "platform" : "ios",
+      "size" : "1024x1024"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
+"#
 }

@@ -14,7 +14,7 @@
 
 - **`project.yml`** (XcodeGen) keeps `.xcodeproj` out of git, eliminating merge conflicts and making CI builds 100% reproducible.
 - **`iosforge.toml`** captures everything outside XcodeGen: which pure-Swift packages run natively on Linux, which `Info.plist` keys and `PlugIns/` extensions must exist in the built bundle, how `x86Sim` should package and run tests, which paths invalidate the simulator cache, and which GitHub workflow ships releases.
-- **Dynamic `project.rig.yml`**: `xtool` cannot directly build standalone Swift package test products for iOS, so `iosforge sim test` dynamically generates an overlay spec (`project.rig.yml`) that bundles app tests and configured package tests into the app's `PlugIns/` directory, builds them once, and runs them inside `x86Sim`.
+- **Dynamic `.iosforge-rig.yml`**: `xtool` cannot directly build standalone Swift package test products for iOS, so `iosforge sim test` dynamically generates a temporary overlay spec (`.iosforge-rig.yml`) that bundles app tests and configured package tests into the app's `PlugIns/` directory, builds them once, and runs them inside `x86Sim`.
 
 ## Windows via WSL 2
 

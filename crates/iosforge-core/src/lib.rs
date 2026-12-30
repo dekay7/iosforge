@@ -5,6 +5,7 @@ pub mod builder;
 pub mod cli;
 pub mod config;
 pub mod deploy;
+pub mod detect;
 pub mod doctor;
 pub mod error;
 pub mod paths;

@@ -58,6 +58,16 @@ fn disk_free_gb(path: &Path) -> Option<f64> {
     None
 }
 
+fn simulator_unpacked() -> bool {
+    dirs::home_dir()
+        .and_then(|home| std::fs::read_dir(home.join(".local/share/x86sim/runtimes")).ok())
+        .is_some_and(|entries| {
+            entries
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("ios-"))
+        })
+}
+
 pub fn run_doctor(paths: &ForgePaths, project_dir: Option<&Path>) -> Vec<CheckResult> {
     let mut results = Vec::new();
     let host = detect_host();
@@ -100,28 +110,29 @@ pub fn run_doctor(paths: &ForgePaths, project_dir: Option<&Path>) -> Vec<CheckRe
 
     // 2. Disk space
     if let Some(free_gb) = disk_free_gb(&paths.home) {
-        if free_gb >= 45.0 {
-            results.push(CheckResult::new(
-                "Disk space",
-                "ready",
-                format!("{free_gb:.1} GB free"),
-                "",
-            ));
-        } else if free_gb >= 15.0 {
-            results.push(CheckResult::new(
-                "Disk space",
-                "warn",
-                format!("{free_gb:.1} GB free"),
-                "45 GB free is recommended while downloading and unpacking the iOS simulator runtime.",
-            ));
+        // The 45 GB are only for unpacking the simulator. Once it is there, builds need little.
+        let (warn_below, missing_below, hint) = if simulator_unpacked() {
+            (5.0, 0.0, "Builds may run out of space. Free up a few GB.")
         } else {
-            results.push(CheckResult::new(
-                "Disk space",
-                "missing",
-                format!("{free_gb:.1} GB free"),
-                "Free up disk space (45 GB needed for simulator setup, ~30 GB after unpack).",
-            ));
-        }
+            (
+                45.0,
+                15.0,
+                "Setting up the simulator needs 45 GB free while unpacking, ~30 GB after.",
+            )
+        };
+        let status = if free_gb < missing_below {
+            "missing"
+        } else if free_gb < warn_below {
+            "warn"
+        } else {
+            "ready"
+        };
+        results.push(CheckResult::new(
+            "Disk space",
+            status,
+            format!("{free_gb:.1} GB free"),
+            hint,
+        ));
     }
 
     // 3. OverlayFS
@@ -319,7 +330,19 @@ pub fn run_doctor(paths: &ForgePaths, project_dir: Option<&Path>) -> Vec<CheckRe
                     .map(|l| l.trim())
                     .filter(|l| !l.is_empty())
                     .collect();
-                if !devs.is_empty() {
+                // Inside a configured project, its own phone is the one that matters.
+                let wanted = load_project_config(project_dir, true)
+                    .ok()
+                    .map(|cfg| cfg.sim.device_name)
+                    .filter(|name| !devs.iter().any(|d| d.split_whitespace().any(|w| w == name)));
+                if let Some(name) = wanted.filter(|_| !devs.is_empty()) {
+                    results.push(CheckResult::new(
+                        "Simulated devices",
+                        "missing",
+                        format!("this project's phone '{name}' does not exist"),
+                        "Run `iosforge sim setup`",
+                    ));
+                } else if !devs.is_empty() {
                     results.push(CheckResult::new(
                         "Simulated devices",
                         "ready",

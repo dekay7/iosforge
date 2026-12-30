@@ -7,34 +7,15 @@ use crate::error::{ForgeError, Result};
 use crate::paths::ForgePaths;
 use crate::util::{info, ok, run_cmd};
 
-pub fn run_check(cfg: &ProjectConfig, paths: &ForgePaths) -> Result<()> {
+/// Returns whether there was anything to run.
+pub fn run_check(cfg: &ProjectConfig, paths: &ForgePaths) -> Result<bool> {
     let env = paths.build_env();
     let mut ran_any = false;
 
     for cmd_str in &cfg.check.commands {
         ran_any = true;
         info(&format!("Running check command: {cmd_str}"));
-        if cfg!(windows) {
-            run_cmd(
-                "cmd",
-                &["/c", cmd_str],
-                Some(&cfg.root),
-                Some(&env),
-                false,
-                true,
-                None,
-            )?;
-        } else {
-            run_cmd(
-                "bash",
-                &["-lc", cmd_str],
-                Some(&cfg.root),
-                Some(&env),
-                false,
-                true,
-                None,
-            )?;
-        }
+        paths.run_shell(cmd_str, &cfg.root)?;
     }
 
     if !cfg.check.swift_packages.is_empty() {
@@ -70,7 +51,7 @@ pub fn run_check(cfg: &ProjectConfig, paths: &ForgePaths) -> Result<()> {
     } else {
         ok("All local checks passed");
     }
-    Ok(())
+    Ok(ran_any)
 }
 
 pub fn verify_app_bundle(

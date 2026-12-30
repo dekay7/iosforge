@@ -13,6 +13,7 @@ const sim = process.argv.includes('--sim') ? process.argv[process.argv.indexOf('
 fs.mkdirSync(shots, { recursive: true });
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-e2e-'));
 const env = { ...process.env, IOSFORGE_STATE: path.join(work, 'state'), IOSFORGE_SIGNING_DIR: path.join(work, 'signing') };
+const version = execFileSync(bin, ['--version'], { env }).toString().trim().split(' ').pop();
 const key = execFileSync(bin, ['key'], { env }).toString().trim();
 
 // A non-loopback bind, so this exercises HTTPS exactly as another device would.
@@ -42,7 +43,7 @@ try {
   await page.locator('text=That key is not right.').waitFor();
   await page.fill('input[name=key]', key);
   await page.click('text=Sign In');
-  await page.locator('#versionLabel', { hasText: '0.3.0' }).waitFor();
+  await page.locator('#versionLabel', { hasText: version }).waitFor();
   passed('HTTPS, wrong key rejected, right key signs in');
 
   const project = path.join(work, 'WebApp');

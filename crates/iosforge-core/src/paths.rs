@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::{ForgeError, Result};
+use crate::util::run_cmd;
+
 pub const DEFAULT_SWIFT_VERSION: &str = "6.4.4";
 pub const DEFAULT_XTOOL_VERSION: &str = "2.0.0-beta.6";
 pub const DEFAULT_XTOOL_SHA256: &str =
@@ -96,10 +99,12 @@ impl ForgePaths {
             user_home.join(".config").join("iosforge-signing")
         };
 
+        // Commands run in the project's folder, where a relative path would point elsewhere.
+        let absolute = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
         Self {
-            home,
-            state,
-            signing_dir,
+            home: absolute(home),
+            state: absolute(state),
+            signing_dir: absolute(signing_dir),
         }
     }
 
@@ -127,16 +132,52 @@ impl ForgePaths {
         self.home.join("applebin")
     }
 
+    fn tool_dirs(&self) -> Vec<PathBuf> {
+        ["swift/usr/bin", "xcodegen", "bin", "applebin"]
+            .iter()
+            .map(|rel| self.home.join(rel))
+            .filter(|dir| dir.is_dir())
+            .collect()
+    }
+
+    /// Run a project's own command line, with the managed tools first on `PATH`.
+    pub fn run_shell(&self, command: &str, cwd: &Path) -> Result<()> {
+        let mut env = self.build_env();
+        if cfg!(windows) {
+            let args = ["/c", command];
+            run_cmd("cmd", &args, Some(cwd), Some(&env), false, true, None)?;
+            return Ok(());
+        }
+        // A login shell reads the user's profile, which may replace PATH, so add the tools after it.
+        if let Ok(dirs) = env::join_paths(self.tool_dirs()) {
+            env.insert(
+                "IOSFORGE_TOOL_PATH".to_string(),
+                dirs.to_string_lossy().to_string(),
+            );
+        }
+        let script =
+            format!("PATH=\"${{IOSFORGE_TOOL_PATH:+$IOSFORGE_TOOL_PATH:}}$PATH\"\n{command}");
+        run_cmd(
+            "bash",
+            &["-lc", &script],
+            Some(cwd),
+            Some(&env),
+            false,
+            true,
+            None,
+        )
+        .map_err(|e| {
+            ForgeError::with_code(
+                format!("Command failed (exit {}): {command}", e.exit_code()),
+                e.exit_code(),
+            )
+        })?;
+        Ok(())
+    }
+
     pub fn build_env(&self) -> HashMap<String, String> {
         let mut map: HashMap<String, String> = env::vars().collect();
-        let mut prepend: Vec<PathBuf> = Vec::new();
-
-        for rel in ["swift/usr/bin", "xcodegen", "bin", "applebin"] {
-            let cand = self.home.join(rel);
-            if cand.is_dir() {
-                prepend.push(cand);
-            }
-        }
+        let mut prepend = self.tool_dirs();
         if let Some(uh) = dirs::home_dir() {
             let local_bin = uh.join(".local").join("bin");
             if local_bin.is_dir() {
@@ -228,5 +269,16 @@ fn is_executable_file(path: &Path) -> bool {
     #[cfg(not(unix))]
     {
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_relative_home_becomes_absolute() {
+        let paths = ForgePaths::resolve(Some(Path::new("tools")));
+        assert!(paths.home.is_absolute() && paths.home.ends_with("tools"));
     }
 }
