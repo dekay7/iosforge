@@ -689,14 +689,14 @@ dependencies = [
 
 [[package]]
 name = "iosforge-cli"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "iosforge-core",
 ]
 
 [[package]]
 name = "iosforge-core"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "axum",
  "axum-server",

@@ -133,6 +133,9 @@ try {
   await see('Host platform');
   await page.screenshot({ path: path.join(shots, 'environment.png') });
   await page.click('.nav-item[data-view=overview]');
+  const testflight = await page.locator('.row', { has: page.locator('.row-title', { hasText: 'TestFlight' }) }).innerText();
+  assert(testflight.includes('Not run'), `a dry run is not a release: ${testflight}`);
+  passed('a dry run does not mark TestFlight as passed');
   await page.screenshot({ path: path.join(shots, 'overview.png') });
 
   const notice = page.locator('#updateNotice', { hasText: 'iosforge 99.0.0 is available' });

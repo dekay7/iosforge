@@ -802,13 +802,10 @@ fn build_job_args(
             args.extend(["watch".into(), "install".into()]);
             Ok((args, "Install Watch Timer".to_string(), None))
         }
+        // Neither of these ships anything, so they leave the TestFlight stage alone.
         "deploy_dry_run" => {
             args.extend(["deploy".into(), "--main".into(), "--dry-run".into()]);
-            Ok((
-                args,
-                "Deploy Dry Run".to_string(),
-                Some("deploy".to_string()),
-            ))
+            Ok((args, "Deploy Dry Run".to_string(), None))
         }
         "deploy_snapshot" => {
             let wf = payload
@@ -820,7 +817,7 @@ fn build_job_args(
             if !wf.is_empty() {
                 args.extend(["--workflow".into(), wf.into()]);
             }
-            Ok((args, "CI Verify".to_string(), Some("deploy".to_string())))
+            Ok((args, "CI Verify".to_string(), None))
         }
         "deploy_main" => {
             args.extend(["deploy".into(), "--main".into()]);
