@@ -41,6 +41,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
+          check-latest: true
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release -p iosforge-cli
       - name: Click through the web app in a real browser
