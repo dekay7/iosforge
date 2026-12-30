@@ -23,6 +23,7 @@ use crate::scaffold::{adopt_project, init_project};
 use crate::signing::{
     get_signing_status, request_certificate, store_asc_credentials, store_certificate,
 };
+use crate::update;
 use crate::util::{expand_tilde, run_cmd};
 use crate::watcher::get_watch_status;
 use crate::VERSION;
@@ -320,6 +321,10 @@ impl ForgeUIState {
         let proj = self.active_project_path();
         let checks = run_doctor(&self.paths, proj.as_deref());
         json!({ "checks": checks })
+    }
+
+    pub fn update_json(&self) -> Value {
+        serde_json::to_value(update::check(&self.paths, &self.cli_exe, false)).unwrap_or(json!({}))
     }
 
     pub fn signing_status_json(&self) -> Value {
@@ -702,7 +707,7 @@ fn build_job_args(
         "--home".to_string(),
         paths.home.to_string_lossy().to_string(),
     ];
-    if !proj_dir.is_empty() && !matches!(action, "setup" | "setup_xcode" | "sim_hub") {
+    if !proj_dir.is_empty() && !matches!(action, "setup" | "setup_xcode" | "sim_hub" | "update") {
         args.push("-C".to_string());
         args.push(proj_dir.to_string());
     }
@@ -777,6 +782,10 @@ fn build_job_args(
             }
             args.extend(["setup".into(), "--xcode".into(), xip.into()]);
             Ok((args, "Install Xcode SDK".to_string(), None))
+        }
+        "update" => {
+            args.push("update".into());
+            Ok((args, "Update iosforge".to_string(), None))
         }
         "watch_run" => {
             args.extend(["watch".into(), "run".into()]);
@@ -931,7 +940,22 @@ fn run_job_thread(
         status: Some(final_status),
         exit_code: Some(rc),
     };
-    job.lock().unwrap().emit(done_ev);
+    let updated = {
+        let mut j = job.lock().unwrap();
+        j.emit(done_ev);
+        j.action == "update" && j.status == "passed"
+    };
+    // The file on disk is the new version now. Give the page a moment to hear that it worked.
+    #[cfg(unix)]
+    if updated {
+        std::thread::sleep(Duration::from_secs(1));
+        let e = update::restart(&state.cli_exe);
+        crate::util::warn(&format!(
+            "Restart iosforge yourself to finish updating: {e}"
+        ));
+    }
+    #[cfg(not(unix))]
+    let _ = updated;
 }
 
 fn looks_like_project(path: &Path) -> bool {

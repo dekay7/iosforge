@@ -453,6 +453,10 @@
     color: var(--fg-secondary);
   }
 
+  #updateNotice { flex: none; padding: 12px 20px; border-bottom: 1px solid var(--border); }
+
+  #updateNotes { text-decoration: none; }
+
   /* Simulator split */
   .sim-grid {
     display: grid;

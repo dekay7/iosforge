@@ -20,6 +20,7 @@ use crate::signing::{
 };
 use crate::simulator::{sim_hub, sim_passthrough, sim_setup, sim_test};
 use crate::toolchain::run_setup;
+use crate::update::{remind, run_update};
 use crate::util::{err, run_cmd};
 use crate::watcher::{install_systemd_timer, print_watch_status, run_watch_once};
 use crate::web::{access_key, run_web, UiOptions};
@@ -145,6 +146,12 @@ enum Commands {
         /// Replace the key and sign everyone out
         #[arg(long)]
         reset: bool,
+    },
+    /// Install the newest iosforge release
+    Update {
+        /// Only say whether there is a newer version
+        #[arg(long)]
+        check: bool,
     },
     /// Run the managed xtool binary with iosforge PATH
     Xtool {
@@ -459,6 +466,10 @@ fn dispatch(cli: Cli) -> Result<i32, ForgeError> {
             println!("{}", access_key(&paths, reset)?);
             Ok(0)
         }
+        Commands::Update { check } => {
+            run_update(&paths, check)?;
+            Ok(0)
+        }
         Commands::Xtool { args } => {
             if paths.find_tool("xtool").is_none() {
                 return Err(ForgeError::new(
@@ -509,7 +520,20 @@ fn dispatch(cli: Cli) -> Result<i32, ForgeError> {
 /// Parse the process arguments, run the command, and return its exit code.
 pub fn run() -> ExitCode {
     let cli = Cli::parse();
-    match dispatch(cli) {
+    let paths = ForgePaths::resolve(cli.home.as_deref());
+    let quiet = matches!(
+        cli.command,
+        Commands::Update { .. }
+            | Commands::Ui { .. }
+            | Commands::Key { .. }
+            | Commands::Xtool { .. }
+            | Commands::X86sim { .. }
+    );
+    let result = dispatch(cli);
+    if !quiet {
+        remind(&paths);
+    }
+    match result {
         Ok(code) => ExitCode::from(code.clamp(0, 255) as u8),
         Err(e) => {
             err(&e.to_string());

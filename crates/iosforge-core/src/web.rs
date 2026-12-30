@@ -315,6 +315,7 @@ async fn read_api(State(web): State<Arc<Web>>, UrlPath(what): UrlPath<String>) -
             "state" => ui.state_json(),
             "project" => ui.project_json(),
             "doctor" => ui.doctor_json(),
+            "update" => ui.update_json(),
             _ => return Err(ForgeError::with_code("Not found", 404)),
         })
     })
@@ -523,7 +524,8 @@ pub fn run_web(paths: ForgePaths, project_dir: Option<&Path>, opts: UiOptions) -
     }
     println!("  Press Ctrl+C to stop.");
 
-    if opts.open_browser && is_loopback(&opts.host) && !detect_host().is_container {
+    let restarted = std::env::var_os("IOSFORGE_RESTARTED").is_some();
+    if opts.open_browser && !restarted && is_loopback(&opts.host) && !detect_host().is_container {
         crate::ui_server::open_browser_window(&format!("{scheme}://localhost:{port}"));
     }
 

@@ -15,6 +15,7 @@ pub mod simulator;
 pub mod templates;
 pub mod toolchain;
 pub mod ui_server;
+pub mod update;
 pub mod util;
 pub mod watcher;
 pub mod web;

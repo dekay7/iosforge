@@ -128,6 +128,7 @@ iosforge adopt --with-workflows
 | `iosforge watch install\|run\|status` | Runs automated checks and cached simulator tests on every new local branch commit. A failure is retried once; `watch run --retry-failed` tries again |
 | `iosforge signing request\|store\|asc\|status` | Generates local RSA key and CSR, converts `.cer` to `.p12`, and uploads all 5 TestFlight GitHub Secrets |
 | `iosforge deploy [--workflow ...] [--main] [--dry-run]` | Secret-leak guard, then a macOS CI check of your current files on a temporary branch (`ci-macos.yml`), or with `--main` a TestFlight release (`deploy.yml`) |
+| `iosforge update [--check]` | Installs the newest release after verifying it. The web interface shows a notice with an Update button |
 | `iosforge xtool ...` / `iosforge x86sim ...` | Direct pass-through to managed tools with `PATH` pre-configured |
 
 ---

@@ -28,6 +28,12 @@ tailscale serve 7390
 
 `--insecure-http` allows plain HTTP on a network address. Use it only when a proxy on another machine provides HTTPS over a link you trust.
 
+## Updates
+
+iosforge asks GitHub for the newest version number at most twice a day and sends nothing else. It installs a release only when you click **Update** or run `iosforge update`. The download must match the release's checksum and report the right version before it replaces the program. The checksum comes from the same GitHub release, so it catches damaged downloads, not a compromised GitHub account.
+
+Set `IOSFORGE_NO_UPDATE_CHECK=1` to turn the automatic check off.
+
 ## The simulator hub
 
 x86Sim's own web page (port 7380) has no sign-in and listens on the server only. To use it from another device, tunnel it: `ssh -L 7380:127.0.0.1:7380 you@server`, then open `http://localhost:7380`.

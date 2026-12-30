@@ -102,6 +102,10 @@
         es.close();
         state.eventSource = null;
         updateToolbarJob();
+        if (job.action === 'update') {
+          $('updateBtn').disabled = false;
+          if (msg.status === 'passed') return waitForRestart();
+        }
         refreshAll();
       }
     };
@@ -118,12 +122,42 @@
         body: JSON.stringify({ action, ...extra }),
       });
       attachJobStream(job);
+      return true;
     } catch (e) {
       toast(e.message);
+      return false;
     }
   }
 
-  async function refreshAll() {
+  async function checkForUpdate() {
+    const u = await api('/api/update').catch(() => null);
+    $('updateNotice').style.display = u?.available ? '' : 'none';
+    if (!u?.available) return;
+    $('updateText').textContent = `iosforge ${u.latest} is available. You have ${u.current}. ${u.blocked}`.trim();
+    $('updateNotes').href = u.notes_url;
+    $('updateBtn').style.display = u.blocked ? 'none' : '';
+  }
+
+  // Restarting ends the session, so the first answer from the new server leads to the sign-in page.
+  async function waitForRestart() {
+    state.restarting = true;
+    $('updateBtn').style.display = 'none';
+    $('updateText').textContent = 'Updated. Restarting iosforge. You will need to sign in again.';
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const res = await fetch('/api/state').catch(() => null);
+      if (res?.status === 401) return location.assign('/login');
+    }
+    $('updateText').textContent = 'Updated. Restart iosforge on its machine to finish.';
+  }
+
+  function refreshAll() {
+    return loadAll().catch((e) => {
+      if (!state.restarting) toast(e.message);
+    });
+  }
+
+  async function loadAll() {
     const [appState, project, doctor, signing, sim] = await Promise.all([
       api('/api/state'),
       api('/api/project'),
@@ -836,6 +870,13 @@
   };
 
   $('newProjectBtn').onclick = () => openSheet('project');
+  $('updateBtn').onclick = async () => {
+    $('updateBtn').disabled = true;
+    if (!(await startJob('update'))) $('updateBtn').disabled = false;
+  };
+  checkForUpdate();
+  setInterval(checkForUpdate, 6 * 60 * 60 * 1000);
+
   $('tbCheck').onclick = () => startJob('check');
   $('tbBuild').onclick = () => startJob('build', { target: 'simulator' });
   $('tbSimTest').onclick = () => startJob('sim_test');

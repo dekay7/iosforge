@@ -1,18 +1,44 @@
 // Click through the real web app over HTTPS in Chromium.
 // Usage: node e2e/web.mjs <iosforge binary> <screenshot dir> [--toolchain] [--sim DEVICE]
+import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import http from 'node:http';
 import path from 'node:path';
 import { chromium } from 'playwright';
 
-const [bin, shots] = process.argv.slice(2, 4).map((p) => path.resolve(p));
+const [built, shots] = process.argv.slice(2, 4).map((p) => path.resolve(p));
 const toolchain = process.argv.includes('--toolchain');
 const sim = process.argv.includes('--sim') ? process.argv[process.argv.indexOf('--sim') + 1] : null;
 fs.mkdirSync(shots, { recursive: true });
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-e2e-'));
-const env = { ...process.env, IOSFORGE_STATE: path.join(work, 'state'), IOSFORGE_SIGNING_DIR: path.join(work, 'signing') };
+
+// A pretend release 99.0.0, and a copy of the program outside the build folder that may update itself.
+const bin = path.join(work, 'bin', 'iosforge');
+const release = path.join(work, 'release');
+const restarted = path.join(work, 'restarted');
+fs.mkdirSync(path.dirname(bin));
+fs.mkdirSync(release);
+fs.copyFileSync(built, bin);
+fs.writeFileSync(path.join(release, 'iosforge'), `#!/bin/sh
+if [ "$1" = --version ]; then echo iosforge 99.0.0; exit; fi
+echo "$@" > '${restarted}'
+exec '${built}' "$@"
+`, { mode: 0o755 });
+const asset = 'iosforge-linux-x86_64.tar.gz';
+execFileSync('tar', ['czf', path.join(release, asset), '-C', release, 'iosforge']);
+const sum = createHash('sha256').update(fs.readFileSync(path.join(release, asset))).digest('hex');
+const files = { [asset]: fs.readFileSync(path.join(release, asset)), SHA256SUMS: `${'0'.repeat(64)}  ${asset}\n` };
+const releases = http.createServer((req, res) => {
+  if (req.url === '/latest') return res.writeHead(302, { location: '/tag/v99.0.0' }).end();
+  if (req.url === '/tag/v99.0.0') return res.end('notes');
+  const file = req.url.startsWith('/download/v99.0.0/') && files[path.basename(req.url)];
+  return file ? res.end(file) : res.writeHead(404).end();
+});
+await new Promise((r) => releases.listen(0, '127.0.0.1', r));
+const env = { ...process.env, IOSFORGE_RELEASES_URL: `http://127.0.0.1:${releases.address().port}`, IOSFORGE_STATE: path.join(work, 'state'), IOSFORGE_SIGNING_DIR: path.join(work, 'signing') };
 const version = execFileSync(bin, ['--version'], { env }).toString().trim().split(' ').pop();
 const key = execFileSync(bin, ['key'], { env }).toString().trim();
 
@@ -109,6 +135,23 @@ try {
   await page.click('.nav-item[data-view=overview]');
   await page.screenshot({ path: path.join(shots, 'overview.png') });
 
+  const notice = page.locator('#updateNotice', { hasText: 'iosforge 99.0.0 is available' });
+  await notice.waitFor();
+  await page.screenshot({ path: path.join(shots, 'update.png') });
+  const before = fs.readFileSync(bin);
+  assert((await job('#updateBtn', 'failed')).includes('does not match its checksum'));
+  assert(before.equals(fs.readFileSync(bin)), 'a bad download must not replace the program');
+  passed('update with a wrong checksum is refused');
+  files.SHA256SUMS = `${sum}  ${asset}\n`;
+  await page.click('#updateBtn');
+  await page.waitForURL('**/login', { timeout: 60000 });
+  assert(fs.readFileSync(restarted, 'utf8').startsWith('ui --host 0.0.0.0 --port 7399'));
+  assert.equal(execFileSync(bin, ['--version']).toString().trim(), 'iosforge 99.0.0');
+  await page.fill('input[name=key]', key);
+  await page.click('text=Sign In');
+  await page.locator('#versionLabel', { hasText: version }).waitFor();
+  passed('update installs, restarts the server, and the same key signs in');
+
   await page.click('#signOutBtn');
   await page.locator('text=Sign In').first().waitFor();
   await page.goto(base);
@@ -119,4 +162,5 @@ try {
 } finally {
   await browser.close();
   server.kill();
+  releases.close();
 }
