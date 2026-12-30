@@ -17,6 +17,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Run Rust core and CLI tests
         run: cargo test -p iosforge-core -p iosforge-cli -- --nocapture
+      - name: Check installer script syntax
+        run: sh -n install.sh && bash -n install.sh && sh install.sh --help >/dev/null
       - name: Build release CLI binary
         run: cargo build --release -p iosforge-cli
 

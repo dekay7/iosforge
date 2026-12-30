@@ -10,32 +10,31 @@ This guide walks through setting up `iosforge` from scratch on Linux or Windows.
 
 ## 2. Install `iosforge`
 
-iosforge is built from source, so first install a compiler and [Rust](https://rustup.rs). On Debian or Ubuntu (inside WSL 2 on Windows):
+### Linux (Debian 13, Ubuntu 24.04+, Fedora 40+, Arch, NixOS) or WSL 2
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dekay7/iosforge/main/install.sh | sh
+```
+
+Ensure `~/.local/bin` is on your `PATH`.
+
+To build from source instead, install a C compiler and [Rust](https://rustup.rs), then clone and run `./install.sh`:
 
 ```bash
 sudo apt install build-essential curl git
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-```
-
-### Linux (Debian 13, Ubuntu 24.04+, Fedora 40+, Arch)
-
-```bash
 git clone https://github.com/dekay7/iosforge.git
 cd iosforge
 ./install.sh
 ```
 
-Ensure `~/.local/bin` is on your `PATH`.
-
 ### Windows 10 / 11
 
 1. Make sure WSL 2 is enabled (`wsl --install -d Ubuntu-24.04` in an Administrator PowerShell if you don't have WSL yet, then reboot).
-2. Run:
+2. Run in PowerShell:
 
 ```powershell
-git clone https://github.com/dekay7/iosforge.git
-cd iosforge
-.\install.ps1
+irm https://raw.githubusercontent.com/dekay7/iosforge/main/install.ps1 | iex
 ```
 
 3. Open a new terminal. `iosforge` now runs inside WSL 2 automatically.

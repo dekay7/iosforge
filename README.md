@@ -23,7 +23,7 @@ The app itself is small: one 13 MB program using about 10 MB of memory when idle
 ## Requirements and Legal Notes
 
 - **OS:** x86-64 Linux (Ubuntu 24.04+, Debian 13, Fedora 40+, Arch, NixOS, or containers) or Windows 10/11 with **WSL 2** (handled automatically by `install.ps1`).
-- **Build from source:** `build-essential` and the Rust stable toolchain (`https://rustup.rs`).
+- **Prebuilt install:** No Rust or compiler required on x86-64 Linux or WSL 2 (the installer downloads and verifies a static release binary). Building from source requires `build-essential` and the Rust stable toolchain (`https://rustup.rs`).
 - **Disk and RAM:** 45 GB free during iOS simulator unpack (~30 GB after); 8 GB RAM minimum (16 GB recommended).
 - **Apple Developer Program ($99/year):** Required to download Xcode from `developer.apple.com` and to sign and upload TestFlight and App Store builds.
 - **Apple Software and Licensing:** `iosforge` contains no Apple code, SDKs, or simulator runtimes and never redistributes Apple software. Apple's Xcode and Apple SDKs Agreement restricts Xcode, Apple SDKs, and simulators to Apple-branded computers running macOS. Running the local Linux or WSL build and simulator toolchain is your responsibility, and you are responsible for complying with Apple's agreements. Signed App Store and TestFlight release builds run on GitHub-hosted macOS runners.
@@ -33,7 +33,13 @@ The app itself is small: one 13 MB program using about 10 MB of memory when idle
 
 ## Quick Start
 
-### Linux (or inside WSL 2)
+### Linux, WSL 2, or Git Bash
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dekay7/iosforge/main/install.sh | sh
+```
+
+This downloads and verifies the static Linux x86-64 release binary to `~/.local/bin/iosforge` (falling back to building from source if needed). To build from source instead:
 
 ```bash
 git clone https://github.com/dekay7/iosforge.git
@@ -43,12 +49,10 @@ cd iosforge
 
 ### Windows 10 / 11 (PowerShell)
 
-First install `build-essential` and Rust inside WSL 2 ([steps](docs/GETTING_STARTED.md)). The Windows installer has not yet been tested on a real PC.
+The Windows installer has not yet been tested on a real PC.
 
 ```powershell
-git clone https://github.com/dekay7/iosforge.git
-cd iosforge
-.\install.ps1
+irm https://raw.githubusercontent.com/dekay7/iosforge/main/install.ps1 | iex
 ```
 
 `install.ps1` sets up WSL 2 if needed, installs `iosforge` inside it, and puts an `iosforge` command on your Windows `PATH`. Run every command below directly from PowerShell or Windows Terminal.

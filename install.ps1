@@ -1,17 +1,22 @@
 # Install iosforge on Windows 10/11 (using WSL 2 under the hood).
+#
+# One-line install from PowerShell:
+#   irm https://raw.githubusercontent.com/dekay7/iosforge/main/install.ps1 | iex
+#
 # Creates %LOCALAPPDATA%\iosforge\iosforge.cmd and adds it to your User PATH,
-# so you can run `iosforge doctor`, `iosforge init`, `iosforge build`, and `iosforge sim hub`
+# so you can run `iosforge doctor`, `iosforge ui`, `iosforge init`, and `iosforge build`
 # directly from PowerShell or Windows Terminal.
 param(
     [string]$Distro = "Ubuntu-24.04",
-    [string]$RepoUrl = "https://github.com/dekay7/iosforge.git"
+    [string]$Repo = "dekay7/iosforge",
+    [string]$Version = "latest"
 )
 
 $ErrorActionPreference = "Stop"
 
 Write-Host "==> Checking WSL 2..." -ForegroundColor Cyan
 if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
-    Write-Error "WSL is not installed. Run 'wsl --install -d $Distro' in an elevated PowerShell, reboot, then re-run install.ps1."
+    Write-Error "WSL is not installed. Run 'wsl --install -d $Distro' in an elevated PowerShell, reboot, then re-run this installer."
     exit 1
 }
 
@@ -26,16 +31,19 @@ if (-not ($distros -contains $Distro)) {
     }
 }
 
-$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-if (Test-Path (Join-Path $scriptDir "install.sh")) {
+$scriptPath = $MyInvocation.MyCommand.Path
+$scriptDir = if ($scriptPath) { Split-Path -Parent $scriptPath } else { "" }
+
+if ($scriptDir -and (Test-Path (Join-Path $scriptDir "install.sh")) -and (Test-Path (Join-Path $scriptDir "Cargo.toml"))) {
     $wslPath = (wsl.exe -d $Distro wslpath -u ($scriptDir -replace '\\', '/')).Trim()
     Write-Host "==> Installing iosforge inside WSL ($Distro) from local checkout..." -ForegroundColor Cyan
-    wsl.exe -d $Distro bash -lc "cd '$wslPath' && ./install.sh"
-    if ($LASTEXITCODE -ne 0) { throw "Install inside WSL failed. See the message above (Rust and build-essential must be installed inside WSL)." }
+    wsl.exe -d $Distro sh -lc "cd '$wslPath' && ./install.sh"
+    if ($LASTEXITCODE -ne 0) { throw "Install inside WSL failed. See the message above." }
 } else {
-    Write-Host "==> Installing iosforge inside WSL ($Distro) from $RepoUrl..." -ForegroundColor Cyan
-    wsl.exe -d $Distro bash -lc "IOSFORGE_REPO_URL='$RepoUrl' bash -c 'tmp=\$(mktemp -d); trap \"rm -rf \$tmp\" EXIT; git clone --depth 1 \"$RepoUrl\" \"\$tmp/iosforge\" && \"\$tmp/iosforge/install.sh\"'"
-    if ($LASTEXITCODE -ne 0) { throw "Install inside WSL failed. See the message above (Rust and build-essential must be installed inside WSL)." }
+    $installUrl = "https://raw.githubusercontent.com/$Repo/main/install.sh"
+    Write-Host "==> Installing iosforge inside WSL ($Distro)..." -ForegroundColor Cyan
+    wsl.exe -d $Distro sh -lc "curl -fsSL '$installUrl' | IOSFORGE_REPO='$Repo' IOSFORGE_VERSION='$Version' sh"
+    if ($LASTEXITCODE -ne 0) { throw "Install inside WSL failed. See the message above." }
 }
 
 $targetDir = Join-Path $env:LOCALAPPDATA "iosforge"
@@ -60,4 +68,4 @@ if ($userPath.Split(";") -notcontains $targetDir) {
 
 Write-Host ""
 Write-Host "Installed Windows wrapper -> $cmdPath" -ForegroundColor Green
-Write-Host "Next: open a new terminal and run 'iosforge doctor'"
+Write-Host "Next: open a new terminal and run 'iosforge doctor', then 'iosforge ui'."
