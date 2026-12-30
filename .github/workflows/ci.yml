@@ -1,0 +1,48 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run Rust core and CLI tests
+        run: cargo test -p iosforge-core -p iosforge-cli -- --nocapture
+      - name: Build release CLI binary
+        run: cargo build --release -p iosforge-cli
+
+  rust-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run Rust core and CLI tests on Windows
+        run: cargo test -p iosforge-core -p iosforge-cli -- --nocapture
+      - name: Build release CLI binary on Windows
+        run: cargo build --release -p iosforge-cli
+
+  web-browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release -p iosforge-cli
+      - name: Click through the web app in a real browser
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps chromium
+          node e2e/web.mjs target/release/iosforge shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-screenshots
+          path: shots/*.png

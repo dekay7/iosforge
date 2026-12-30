@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sign in to iosforge</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<main class="login">
+  <form method="post" action="/login">
+    <h1>iosforge</h1>
+    <input class="input" type="password" name="key" placeholder="Sign-in key" aria-label="Sign-in key" autocomplete="current-password" required autofocus />
+    <button class="btn btn-primary">Sign In</button>
+    <div class="muted">Run <span class="mono">iosforge key</span> on the server to see your key.</div>
+    <div class="error" role="alert">__MESSAGE__</div>
+  </form>
+</main>
+</body>
+</html>

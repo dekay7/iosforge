@@ -1,0 +1,10 @@
+/target
+**/*.rs.bk
+node_modules/
+.DS_Store
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+AuthKey_*
+.env
