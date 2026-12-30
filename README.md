@@ -14,6 +14,12 @@ Build, simulate, test, and deploy iOS apps from **Linux** and **Windows (WSL 2)*
 
 ---
 
+## Footprint
+
+The app itself is small: one 13 MB program using about 10 MB of memory when idle, with no database or other services. **The Apple tools it drives are large.** A full setup with the simulator used about 45 GB on the development machine, and running the simulator needs 8 GB of RAM or more. Without the simulator (checks, builds, and TestFlight deploys) it needs far less disk.
+
+---
+
 ## Requirements and Legal Notes
 
 - **OS:** x86-64 Linux (Ubuntu 24.04+, Debian 13, Fedora 40+, Arch, NixOS, or containers) or Windows 10/11 with **WSL 2** (handled automatically by `install.ps1`).
@@ -30,12 +36,14 @@ Build, simulate, test, and deploy iOS apps from **Linux** and **Windows (WSL 2)*
 ### Linux (or inside WSL 2)
 
 ```bash
-git clone git@github.com:dekay7/iosforge.git
+git clone https://github.com/dekay7/iosforge.git
 cd iosforge
 ./install.sh
 ```
 
 ### Windows 10 / 11 (PowerShell)
+
+First install `build-essential` and Rust inside WSL 2 ([steps](docs/GETTING_STARTED.md)). The Windows installer has not yet been tested on a real PC.
 
 ```powershell
 git clone https://github.com/dekay7/iosforge.git

@@ -10,10 +10,17 @@ This guide walks through setting up `iosforge` from scratch on Linux or Windows.
 
 ## 2. Install `iosforge`
 
+iosforge is built from source, so first install a compiler and [Rust](https://rustup.rs). On Debian or Ubuntu (inside WSL 2 on Windows):
+
+```bash
+sudo apt install build-essential curl git
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
 ### Linux (Debian 13, Ubuntu 24.04+, Fedora 40+, Arch)
 
 ```bash
-git clone git@github.com:dekay7/iosforge.git
+git clone https://github.com/dekay7/iosforge.git
 cd iosforge
 ./install.sh
 ```
@@ -34,6 +41,8 @@ cd iosforge
 3. Open a new terminal. `iosforge` now runs inside WSL 2 automatically.
    - **Tip:** Keep your iOS project repositories inside the WSL Linux filesystem (e.g., `~/projects/MyApp`), not under `/mnt/c/`, for much faster Swift builds and file watching.
    - Open your editor (VS Code, Cursor, etc.) connected to WSL.
+
+Then open the web interface with `iosforge ui` and sign in with the key shown by `iosforge key`. See [Security](SECURITY.md) before using it from another device.
 
 ## 3. Install the iOS Toolchain
 
