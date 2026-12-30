@@ -245,7 +245,7 @@
               <div class="row-sub mono">${esc(b.sha)}</div>
             </div>
             <div class="row-right">
-              <span class="status"><span class="dot ${esc(b.status)}"></span>${esc(b.status)}</span>
+              <span class="status"><span class="dot ${esc(b.status)}"></span>${b.status === 'skip' ? 'no tests' : esc(b.status)}</span>
             </div>
           </div>
         `).join('')
@@ -474,7 +474,7 @@
             </div>
           </div>
           <div class="row">
-            <div class="row-sub">Secret-leak guard blocks any .p8, .p12, .cer, .mobileprovision, or .env file.</div>
+            <div class="row-sub">Secret-leak guard blocks signing files, private keys, and .env files, including deleted ones still in unpushed commits.</div>
             <div class="row-right">
               <button class="btn btn-sm" data-job="deploy_dry_run">Dry Run</button>
               <button class="btn btn-sm" data-job="deploy_snapshot">Verify on macOS CI</button>

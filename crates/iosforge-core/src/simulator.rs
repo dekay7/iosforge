@@ -2,11 +2,16 @@
 
 use std::path::Path;
 
-use crate::config::ProjectConfig;
+use fs2::FileExt;
+
+use crate::config::{project_key, slugify, ProjectConfig};
 use crate::error::{ForgeError, Result};
 use crate::paths::{detect_host, ForgePaths};
 use crate::toolchain::link_apple_helpers;
 use crate::util::{info, ok, run_cmd, set_executable, warn};
+
+/// Generated next to `project.yml`, whose relative paths it shares. Never a name a project would use.
+const RIG_SPEC: &str = ".iosforge-rig.yml";
 
 pub fn generate_rig_spec(cfg: &ProjectConfig) -> String {
     let base_spec = if cfg.build.project_spec.is_empty() {
@@ -214,6 +219,47 @@ pub fn sim_setup(
     Ok(())
 }
 
+/// One test run at a time per simulated phone, whether started by hand, the web page or the watcher.
+fn lock_device(paths: &ForgePaths, device: &str) -> Result<std::fs::File> {
+    let dir = paths.state.join("locks");
+    std::fs::create_dir_all(&dir)?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(format!("sim-{}.lock", slugify(device))))?;
+    if file.try_lock_exclusive().is_err() {
+        info(&format!(
+            "Another test run is using '{device}'. Waiting for it to finish..."
+        ));
+        file.lock_exclusive()?;
+    }
+    Ok(file)
+}
+
+fn device_is_running(check_json: &str, device: &str) -> bool {
+    fn search(value: &serde_json::Value, device: &str) -> bool {
+        match value {
+            serde_json::Value::Object(map) => {
+                let is =
+                    |key: &str, want: &str| map.get(key).and_then(|v| v.as_str()) == Some(want);
+                (is("name", device) && is("state", "running"))
+                    || map.values().any(|v| search(v, device))
+            }
+            serde_json::Value::Array(list) => list.iter().any(|v| search(v, device)),
+            _ => false,
+        }
+    }
+    serde_json::from_str(check_json).is_ok_and(|v| search(&v, device))
+}
+
+/// How many tests a bundle ran, from the results file x86sim writes.
+fn tests_run(out: &Path) -> Option<u64> {
+    let text = std::fs::read_to_string(out.join("results.json")).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    json.get("counts")?.get("total")?.as_u64()
+}
+
 pub fn sim_hub(paths: &ForgePaths) -> Result<()> {
     if paths.find_tool("x86sim").is_none() {
         return Err(ForgeError::new(
@@ -264,14 +310,15 @@ pub fn sim_test(
         .to_string_lossy()
         .to_string();
 
-    let rig_spec_path = cfg.root.join("project.rig.yml");
-    let mut generated_temp = false;
+    let device = cfg.sim.device_name.clone();
+    let _lock = lock_device(paths, &device)?;
+
+    let rig_spec_path = cfg.root.join(RIG_SPEC);
     if !cfg.sim.rig_spec_override.is_empty() && cfg.root.join(&cfg.sim.rig_spec_override).is_file()
     {
         std::fs::copy(cfg.root.join(&cfg.sim.rig_spec_override), &rig_spec_path)?;
     } else {
         std::fs::write(&rig_spec_path, generate_rig_spec(cfg))?;
-        generated_temp = true;
     }
 
     let app_bundle = cfg
@@ -280,7 +327,7 @@ pub fn sim_test(
         .join(format!("{}.app", cfg.effective_app_name()));
     let results_dir = out_dir
         .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| paths.state.join("sim").join(&cfg.name));
+        .unwrap_or_else(|| paths.state.join("sim").join(project_key(cfg)));
     if results_dir.exists() {
         std::fs::remove_dir_all(&results_dir)?;
     }
@@ -289,10 +336,15 @@ pub fn sim_test(
         std::fs::remove_dir_all(&app_bundle)?;
     }
 
-    let device = cfg.sim.device_name.clone();
+    // A phone someone already has open stays open afterwards.
+    let mut check_args: Vec<&str> = sim_prefix.iter().map(|s| s.as_str()).collect();
+    check_args.extend(["check", "--json"]);
+    let was_running = run_cmd(&sim_prog, &check_args, None, Some(&env), true, false, None)
+        .is_ok_and(|out| device_is_running(&out.stdout, &device));
+
     let run_result = (|| -> Result<()> {
         let rig_s = rig_spec_path.to_string_lossy().to_string();
-        info("Generating simulator project spec (project.rig.yml)...");
+        info("Generating simulator project spec...");
         run_cmd(
             &xg_prog,
             &["generate", "--spec", &rig_s],
@@ -358,6 +410,14 @@ pub fn sim_test(
             }
         }
 
+        // `Bundle/Class/test` names one bundle. `Class/test` could be in any of them.
+        if let Some(named) = only_testing.and_then(|o| o.split('/').next()) {
+            if bundles.iter().any(|b| b == named) {
+                bundles.retain(|b| b == named);
+            }
+        }
+
+        let mut total = Some(0);
         let app_s = app_bundle.to_string_lossy().to_string();
         for bundle in &bundles {
             let bundle_path = app_bundle.join("PlugIns").join(format!("{bundle}.xctest"));
@@ -379,15 +439,37 @@ pub fn sim_test(
                 t_args.extend(["--only-testing", only]);
             }
             info(&format!("Running {bundle} on '{device}'..."));
-            run_cmd(
+            let ran = run_cmd(
                 &sim_prog,
                 &t_args,
                 Some(&cfg.root),
                 Some(&env),
                 false,
-                true,
+                false,
                 None,
             )?;
+            // x86sim: 2 is "nothing ran" and 70 "no such test", both normal for the bundles
+            // that do not hold the one test asked for.
+            let no_match = only_testing.is_some() && matches!(ran.code, 2 | 70);
+            if !ran.success() && !no_match {
+                return Err(ForgeError::with_code(
+                    format!("{bundle} failed (exit {}).", ran.code),
+                    ran.code,
+                ));
+            }
+            let count = if no_match {
+                Some(0)
+            } else {
+                tests_run(&results_dir.join(bundle))
+            };
+            total = total.zip(count).map(|(a, b)| a + b);
+        }
+        // x86sim reports success for zero tests, so a misspelled name would look like a pass.
+        if !bundles.is_empty() && total == Some(0) {
+            return Err(ForgeError::new(match only_testing {
+                Some(only) => format!("No test matches '{only}', so nothing was tested."),
+                None => "The test bundles contain no tests, so nothing was tested.".to_string(),
+            }));
         }
 
         if !cfg.sim.ui_test_command.is_empty() && only_testing.is_none() {
@@ -399,15 +481,7 @@ pub fn sim_test(
                 .replace("{app}", &app_s)
                 .replace("{out}", &ui_out);
             info(&format!("Running UI test command: {ui_cmd}"));
-            run_cmd(
-                "bash",
-                &["-lc", &ui_cmd],
-                Some(&cfg.root),
-                Some(&env),
-                false,
-                true,
-                None,
-            )?;
+            paths.run_shell(&ui_cmd, &cfg.root)?;
         }
 
         ok(&format!(
@@ -417,14 +491,12 @@ pub fn sim_test(
         Ok(())
     })();
 
-    if !keep_running {
+    if !keep_running && !was_running {
         let mut stop_args: Vec<&str> = sim_prefix.iter().map(|s| s.as_str()).collect();
         stop_args.extend(["stop", &device]);
         let _ = run_cmd(&sim_prog, &stop_args, None, Some(&env), true, false, None);
     }
-    if generated_temp && rig_spec_path.exists() {
-        let _ = std::fs::remove_file(&rig_spec_path);
-    }
+    let _ = std::fs::remove_file(&rig_spec_path);
 
     run_result
 }
@@ -461,9 +533,17 @@ pub fn sim_passthrough(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::config::detect_project_config;
+
+    #[test]
+    fn finds_a_running_device() {
+        let json = r#"{"checks":[{"devices":[{"name":"a","state":"off"},{"name":"b","state":"running"}]}]}"#;
+        assert!(device_is_running(json, "b"));
+        assert!(!device_is_running(json, "a"));
+        assert!(!device_is_running("not json", "a"));
+    }
 
     #[test]
     fn rig_spec_includes_app_and_package_tests() {
@@ -488,5 +568,121 @@ mod tests {
         assert!(spec.contains("sources: [Packages/DemoShared/Tests/DemoSharedTests]"));
         assert!(spec.contains("DemoRig:"));
         assert!(spec.contains("Demo: all"));
+    }
+
+    /// Stand-ins for the Apple tools. Every bundle holds one test, `<bundle>Class/testA`, and the
+    /// simulator reports success even when nothing matches, as x86sim does.
+    #[cfg(unix)]
+    pub(crate) fn fake_tools(paths: &ForgePaths) -> std::path::PathBuf {
+        let calls = paths.home.join("calls.log");
+        let sim = format!(
+            r#"echo "$*" >> '{}'
+[ "$1" = check ] && cat '{}/running.json' 2>/dev/null
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --test-bundle) bundle="$(basename "$2" .xctest)";;
+    --out) out="$2";;
+    --only-testing) only="$2";;
+  esac
+  shift
+done
+[ -n "$out" ] || exit 0
+case "$only" in ""|"${{bundle}}Class/testA"|"$bundle/${{bundle}}Class/testA") n=1;; *) n=0;; esac
+mkdir -p "$out"; echo "{{\"counts\":{{\"total\":$n}}}}" > "$out/results.json""#,
+            calls.display(),
+            paths.home.display()
+        );
+        for (path, script) in [
+            ("bin/x86sim", sim.as_str()),
+            ("bin/hello-tool", "echo hello"),
+            ("xtool/squashfs-root/AppRun", ""),
+            ("xcodegen/xcodegen", ""),
+        ] {
+            let path = paths.home.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+            set_executable(&path).unwrap();
+        }
+        calls
+    }
+
+    #[cfg(unix)]
+    fn project(tmp: &Path) -> (ProjectConfig, ForgePaths) {
+        let root = tmp.join("app");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut cfg = detect_project_config(&root);
+        cfg.sim.test_bundles = vec!["ATests".into(), "BTests".into()];
+        let paths = ForgePaths {
+            home: tmp.join("h"),
+            state: tmp.join("s"),
+            signing_dir: tmp.join("k"),
+        };
+        (cfg, paths)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_testing_must_match_something() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (cfg, paths) = project(tmp.path());
+        let calls = fake_tools(&paths);
+        let run = |only: &str| sim_test(&cfg, &paths, Some(only), None, false);
+        run("BTestsClass/testA").unwrap();
+        let err = run("BTestsClass/testTypo").unwrap_err();
+        assert!(err.to_string().contains("nothing was tested"), "{err}");
+
+        std::fs::remove_file(&calls).unwrap();
+        run("BTests/BTestsClass/testA").unwrap();
+        let text = std::fs::read_to_string(&calls).unwrap();
+        assert!(text.contains("BTests.xctest") && !text.contains("ATests.xctest"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keeps_the_projects_files_and_a_phone_that_was_already_open() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut cfg, paths) = project(tmp.path());
+        let calls = fake_tools(&paths);
+        cfg.sim.ui_test_command = "hello-tool > said".into();
+        std::fs::write(cfg.root.join("project.rig.yml"), "mine").unwrap();
+        sim_test(&cfg, &paths, None, None, false).unwrap();
+        let read = |name: &str| std::fs::read_to_string(cfg.root.join(name)).unwrap();
+        assert_eq!(read("project.rig.yml"), "mine");
+        assert_eq!(read("said"), "hello\n");
+        assert!(!cfg.root.join(RIG_SPEC).exists());
+        let stops = || {
+            let text = std::fs::read_to_string(&calls).unwrap();
+            text.lines().filter(|l| l.starts_with("stop ")).count()
+        };
+        assert_eq!(stops(), 1);
+
+        let running = format!(
+            r#"[{{"name":"{}","state":"running"}}]"#,
+            cfg.sim.device_name
+        );
+        std::fs::write(paths.home.join("running.json"), running).unwrap();
+        sim_test(&cfg, &paths, None, None, false).unwrap();
+        assert_eq!(stops(), 1);
+    }
+
+    #[test]
+    fn one_test_run_per_phone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = ForgePaths {
+            home: tmp.path().join("h"),
+            state: tmp.path().join("s"),
+            signing_dir: tmp.path().join("k"),
+        };
+        let first = lock_device(&paths, "phone").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = paths.clone();
+        std::thread::spawn(move || {
+            let _lock = lock_device(&other, "phone").unwrap();
+            tx.send(()).unwrap();
+        });
+        let wait = std::time::Duration::from_millis(300);
+        assert!(rx.recv_timeout(wait).is_err());
+        drop(first);
+        rx.recv_timeout(wait * 20).unwrap();
     }
 }

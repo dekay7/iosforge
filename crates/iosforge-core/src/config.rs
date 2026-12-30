@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+pub use crate::detect::detect_project_config;
 use crate::error::{ForgeError, Result};
 use crate::paths::{DEFAULT_DEVICE_MODEL, DEFAULT_IOS_RUNTIME};
 
 pub const CONFIG_FILENAME: &str = "iosforge.toml";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CheckConfig {
     #[serde(default)]
     pub swift_packages: Vec<String>,
@@ -20,6 +22,7 @@ pub struct CheckConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BuildConfig {
     #[serde(default = "default_project_spec")]
     pub project_spec: String,
@@ -50,6 +53,7 @@ impl Default for BuildConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SimulatorConfig {
     #[serde(default = "default_device_name")]
     pub device_name: String,
@@ -95,6 +99,7 @@ impl Default for SimulatorConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WatchConfig {
     #[serde(default)]
     pub watch_paths: Vec<String>,
@@ -116,9 +121,13 @@ impl Default for WatchConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeployConfig {
     #[serde(default = "default_workflow")]
     pub workflow: String,
+    /// Workflow `iosforge deploy` runs on a snapshot branch when `--main` is not given.
+    #[serde(default = "default_verify_workflow")]
+    pub verify_workflow: String,
     #[serde(default = "default_export_options")]
     pub export_options: String,
     #[serde(default = "default_main_branch")]
@@ -132,6 +141,9 @@ pub struct DeployConfig {
 fn default_workflow() -> String {
     "deploy.yml".to_string()
 }
+fn default_verify_workflow() -> String {
+    "ci-macos.yml".to_string()
+}
 fn default_export_options() -> String {
     "scripts/ExportOptions.plist".to_string()
 }
@@ -143,6 +155,7 @@ impl Default for DeployConfig {
     fn default() -> Self {
         Self {
             workflow: default_workflow(),
+            verify_workflow: default_verify_workflow(),
             export_options: default_export_options(),
             main_branch: default_main_branch(),
             team_id: String::new(),
@@ -191,6 +204,7 @@ impl ProjectConfig {
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawToml {
     #[serde(default)]
     project: RawProject,
@@ -207,6 +221,7 @@ struct RawToml {
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawProject {
     #[serde(default)]
     name: String,
@@ -224,6 +239,12 @@ pub fn slugify(raw: &str) -> String {
     } else {
         trimmed
     }
+}
+
+/// Folder name for a project's saved state. Two projects may share a name, but not a location.
+pub fn project_key(cfg: &ProjectConfig) -> String {
+    let hash = crate::util::sha256_hex(cfg.root.to_string_lossy().as_bytes());
+    format!("{}-{}", slugify(&cfg.name), &hash[..8])
 }
 
 pub fn find_project_root(start: Option<&Path>) -> PathBuf {
@@ -244,172 +265,6 @@ pub fn find_project_root(start: Option<&Path>) -> PathBuf {
         }
     }
     cur
-}
-
-struct ProjectYmlHints {
-    name: Option<String>,
-    bundle_id: Option<String>,
-    team_id: Option<String>,
-    test_bundles: Vec<String>,
-}
-
-fn parse_project_yml_hints(spec_path: &Path) -> ProjectYmlHints {
-    let mut hints = ProjectYmlHints {
-        name: None,
-        bundle_id: None,
-        team_id: None,
-        test_bundles: Vec::new(),
-    };
-    let Ok(text) = std::fs::read_to_string(spec_path) else {
-        return hints;
-    };
-
-    if let Ok(re) = Regex::new(r"(?m)^name:\s*([A-Za-z0-9_.-]+)") {
-        if let Some(cap) = re.captures(&text) {
-            hints.name = Some(cap[1].trim().to_string());
-        }
-    }
-    if let Ok(re) = Regex::new(r"PRODUCT_BUNDLE_IDENTIFIER:\s*([A-Za-z0-9_.-]+)") {
-        if let Some(cap) = re.captures(&text) {
-            let val = cap[1].trim();
-            if !val.contains("$(") {
-                hints.bundle_id = Some(val.to_string());
-            }
-        }
-    }
-    if let Ok(re) = Regex::new(r#"DEVELOPMENT_TEAM:\s*"?([A-Z0-9]{10})"?"#) {
-        if let Some(cap) = re.captures(&text) {
-            hints.team_id = Some(cap[1].trim().to_string());
-        }
-    }
-    if let Ok(re) = Regex::new(r"(?m)^  ([A-Za-z0-9_]+Tests):\s*$") {
-        for cap in re.captures_iter(&text) {
-            hints.test_bundles.push(cap[1].to_string());
-        }
-    }
-    hints
-}
-
-pub fn detect_project_config(root: &Path) -> ProjectConfig {
-    let root = crate::util::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let spec_path = root.join("project.yml");
-    let hints = parse_project_yml_hints(&spec_path);
-
-    let fallback_name = root
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("App")
-        .split(['-', '_', ' '])
-        .filter(|s| !s.is_empty())
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                None => String::new(),
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-            }
-        })
-        .collect::<String>();
-
-    let name = hints.name.unwrap_or_else(|| {
-        if fallback_name.is_empty() {
-            "App".to_string()
-        } else {
-            fallback_name
-        }
-    });
-
-    let mut swift_packages = Vec::new();
-    let packages_dir = root.join("Packages");
-    if let Ok(entries) = std::fs::read_dir(&packages_dir) {
-        let mut children: Vec<PathBuf> = entries
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.is_dir())
-            .collect();
-        children.sort();
-        for child in children {
-            let pkg_swift = child.join("Package.swift");
-            if pkg_swift.is_file() {
-                let text = std::fs::read_to_string(&pkg_swift).unwrap_or_default();
-                if !text.contains("iOS(") && !text.contains("UIKit") {
-                    if let Ok(rel) = child.strip_prefix(&root) {
-                        let posix = rel
-                            .components()
-                            .map(|c| c.as_os_str().to_string_lossy().to_string())
-                            .collect::<Vec<_>>()
-                            .join("/");
-                        swift_packages.push(posix);
-                    }
-                }
-            }
-        }
-    }
-
-    let test_bundles = if !hints.test_bundles.is_empty() {
-        hints.test_bundles
-    } else if root.join(format!("{name}Tests")).is_dir() {
-        vec![format!("{name}Tests")]
-    } else {
-        Vec::new()
-    };
-
-    let watch_paths = [
-        name.as_str(),
-        &format!("{name}Tests"),
-        "Packages",
-        "Configs",
-        "project.yml",
-    ]
-    .into_iter()
-    .filter(|p| root.join(p).exists())
-    .map(|p| p.to_string())
-    .collect();
-
-    let bundle_id = hints
-        .bundle_id
-        .unwrap_or_else(|| format!("com.example.{}", name.to_lowercase()));
-
-    ProjectConfig {
-        root,
-        name: name.clone(),
-        bundle_id,
-        config_path: None,
-        check: CheckConfig {
-            swift_packages,
-            commands: Vec::new(),
-        },
-        build: BuildConfig {
-            project_spec: if spec_path.is_file() {
-                "project.yml".to_string()
-            } else {
-                String::new()
-            },
-            scheme: name.clone(),
-            app_name: name.clone(),
-            expected_plugins: Vec::new(),
-            required_plist_keys: Vec::new(),
-        },
-        sim: SimulatorConfig {
-            device_name: slugify(&name),
-            device_model: DEFAULT_DEVICE_MODEL.to_string(),
-            ios_runtime: DEFAULT_IOS_RUNTIME.to_string(),
-            rig_scheme: format!("{name}Rig"),
-            test_bundles,
-            package_test_targets: BTreeMap::new(),
-            ui_test_command: String::new(),
-            rig_spec_override: String::new(),
-        },
-        watch: WatchConfig {
-            watch_paths,
-            interval: "2min".to_string(),
-        },
-        deploy: DeployConfig {
-            workflow: "deploy.yml".to_string(),
-            export_options: "scripts/ExportOptions.plist".to_string(),
-            main_branch: "main".to_string(),
-            team_id: hints.team_id.unwrap_or_default(),
-            signing_cn: format!("{name} CI"),
-        },
-    }
 }
 
 pub fn load_project_config(start: Option<&Path>, require_file: bool) -> Result<ProjectConfig> {
@@ -536,7 +391,7 @@ pub fn render_config_toml(cfg: &ProjectConfig) -> String {
         lines.push(String::new());
         lines.push("[simulator.package_test_targets]".to_string());
         for (k, v) in &cfg.sim.package_test_targets {
-            lines.push(format!("{k} = {}", toml_str(v)));
+            lines.push(format!("{} = {}", toml_str(k), toml_str(v)));
         }
     }
 
@@ -548,6 +403,10 @@ pub fn render_config_toml(cfg: &ProjectConfig) -> String {
         String::new(),
         "[deploy]".to_string(),
         format!("workflow = {}", toml_str(&cfg.deploy.workflow)),
+        format!(
+            "verify_workflow = {}",
+            toml_str(&cfg.deploy.verify_workflow)
+        ),
         format!("export_options = {}", toml_str(&cfg.deploy.export_options)),
         format!("main_branch = {}", toml_str(&cfg.deploy.main_branch)),
         format!("team_id = {}", toml_str(&cfg.deploy.team_id)),
@@ -611,6 +470,8 @@ mod tests {
             "// swift-tools-version: 6.0\nlet p = Package(name: \"SkyCore\")\n",
         )
         .unwrap();
+        std::fs::create_dir_all(pkg.join("Tests/SkyCoreTests")).unwrap();
+        std::fs::write(pkg.join("Tests/SkyCoreTests/T.swift"), "import XCTest\n").unwrap();
         let ios_pkg = tmp.path().join("Packages/SkyUI");
         std::fs::create_dir_all(&ios_pkg).unwrap();
         std::fs::write(ios_pkg.join("Package.swift"), "platforms: [.iOS(.v18)]\n").unwrap();
@@ -621,6 +482,16 @@ mod tests {
         assert_eq!(cfg.deploy.team_id, "ABCDE12345");
         assert_eq!(cfg.sim.test_bundles, vec!["SkyAppTests"]);
         assert_eq!(cfg.check.swift_packages, vec!["Packages/SkyCore"]);
+    }
+
+    #[test]
+    fn misspelled_settings_are_errors() {
+        let tmp = tempfile::tempdir().unwrap();
+        for text in ["[checks]\n", "[check]\ncomands = []\n"] {
+            std::fs::write(tmp.path().join(CONFIG_FILENAME), text).unwrap();
+            let err = load_project_config(Some(tmp.path()), true).unwrap_err();
+            assert!(err.to_string().contains("unknown field"), "{err}");
+        }
     }
 
     #[test]

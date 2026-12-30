@@ -11,8 +11,8 @@ use crate::deploy::run_deploy;
 use crate::doctor::{print_doctor_report, run_doctor};
 use crate::error::ForgeError;
 use crate::paths::{
-    ForgePaths, DEFAULT_DEVICE_MODEL, DEFAULT_IOS_RUNTIME, DEFAULT_SWIFT_VERSION,
-    DEFAULT_X86SIM_VERSION, DEFAULT_XCODEGEN_VERSION, DEFAULT_XTOOL_VERSION,
+    ForgePaths, DEFAULT_SWIFT_VERSION, DEFAULT_X86SIM_VERSION, DEFAULT_XCODEGEN_VERSION,
+    DEFAULT_XTOOL_VERSION,
 };
 use crate::scaffold::{adopt_project, init_project};
 use crate::signing::{
@@ -163,10 +163,12 @@ enum SimCommands {
     Setup {
         #[arg(long)]
         device: Option<String>,
-        #[arg(long, default_value = DEFAULT_DEVICE_MODEL)]
-        model: String,
-        #[arg(long, default_value = DEFAULT_IOS_RUNTIME)]
-        runtime: String,
+        /// Default: device_model in iosforge.toml
+        #[arg(long)]
+        model: Option<String>,
+        /// Default: ios_runtime in iosforge.toml
+        #[arg(long)]
+        runtime: Option<String>,
         #[arg(long, default_value = DEFAULT_X86SIM_VERSION)]
         x86sim_version: String,
     },
@@ -197,6 +199,9 @@ enum WatchCommands {
     Run {
         #[arg(long)]
         skip_sim: bool,
+        /// Test failed commits again
+        #[arg(long)]
+        retry_failed: bool,
     },
     Status,
 }
@@ -302,7 +307,9 @@ fn dispatch(cli: Cli) -> Result<i32, ForgeError> {
                     x86sim_version,
                 } => {
                     let dev = device.as_deref().unwrap_or(&cfg.sim.device_name);
-                    sim_setup(&paths, dev, &model, &runtime, &x86sim_version)?;
+                    let model = model.as_deref().unwrap_or(&cfg.sim.device_model);
+                    let runtime = runtime.as_deref().unwrap_or(&cfg.sim.ios_runtime);
+                    sim_setup(&paths, dev, model, runtime, &x86sim_version)?;
                 }
                 SimCommands::Hub => sim_hub(&paths)?,
                 SimCommands::List => {
@@ -360,9 +367,12 @@ fn dispatch(cli: Cli) -> Result<i32, ForgeError> {
         Commands::Watch { command } => {
             let cfg = load_project_config(proj_dir, false)?;
             match command {
-                WatchCommands::Install => install_systemd_timer(&cfg)?,
-                WatchCommands::Run { skip_sim } => {
-                    run_watch_once(&cfg, &paths, skip_sim)?;
+                WatchCommands::Install => install_systemd_timer(&cfg, &paths)?,
+                WatchCommands::Run {
+                    skip_sim,
+                    retry_failed,
+                } => {
+                    run_watch_once(&cfg, &paths, skip_sim, retry_failed)?;
                 }
                 WatchCommands::Status => print_watch_status(&cfg, &paths),
             }

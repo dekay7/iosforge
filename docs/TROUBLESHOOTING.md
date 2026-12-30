@@ -24,6 +24,12 @@ pct set <ctid> --dev0 /dev/dri/renderD128,mode=0666
 ### Using a Custom Toolchain Directory
 If you already have a compatible Swift, `xtool`, `XcodeGen`, and `x86Sim` toolchain installed in another directory, point `iosforge` to it with `IOSFORGE_HOME=/path/to/toolchain` or `--home /path/to/toolchain`.
 
+### `unknown field` in `iosforge.toml`
+A setting is misspelled or in the wrong section. The message lists the valid names. Versions up to 0.3.0 ignored such settings.
+
+### A Watched Commit Failed
+`iosforge watch run` prints where the full log is saved. Each failure is retried once automatically. To test it again after fixing your machine, run `iosforge watch run --retry-failed`. `NO TESTS` means the commit has nothing configured to test.
+
 ### Windows (WSL 2): Slow Builds
 Keep repositories inside the Linux filesystem (`~/projects/...`), not under `/mnt/c/...`. Cross-filesystem I/O in WSL 2 is significantly slower for Swift compilation.
 

@@ -133,8 +133,9 @@ install_prebuilt() {
     return 1
   fi
 
-  verify_sha256 "$tmp/$asset" "$tmp/SHA256SUMS"
-  tar xzf "$tmp/$asset" -C "$tmp"
+  # `set -e` is off inside `if ! install_prebuilt`, so every failure needs its own exit.
+  verify_sha256 "$tmp/$asset" "$tmp/SHA256SUMS" || exit 1
+  tar xzf "$tmp/$asset" -C "$tmp" || exit 1
 
   if [ ! -f "$tmp/iosforge" ]; then
     err "release archive did not contain the iosforge binary"
@@ -143,8 +144,8 @@ install_prebuilt() {
     return 1
   fi
 
-  mkdir -p "$BIN_DIR"
-  install -m 755 "$tmp/iosforge" "$BIN_DIR/iosforge"
+  mkdir -p "$BIN_DIR" || exit 1
+  install -m 755 "$tmp/iosforge" "$BIN_DIR/iosforge" || exit 1
   rm -rf "$tmp"
   trap - EXIT INT TERM
   return 0

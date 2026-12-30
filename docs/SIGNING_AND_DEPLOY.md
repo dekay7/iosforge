@@ -68,8 +68,8 @@ iosforge deploy --main
 
 ### Safety Guards Built In
 
-- **Secret-leak guard:** `iosforge deploy` inspects every file in the commit being pushed and refuses if any `.p8`, `.p12`, `.cer`, `.mobileprovision`, `.env`, or `AuthKey_*` file is present.
-- **Clean-tree guard:** `--main` refuses to push if there are uncommitted changes.
+- **Secret-leak guard:** `iosforge deploy` inspects every file in the commit being pushed, and in earlier commits origin does not have yet. It refuses if it finds signing files (`.p8`, `.p12`, `.pfx`, `.cer`, `.mobileprovision`, `AuthKey_*`), `.env` files (except examples such as `.env.example`), or `.key` and `.pem` files that hold a private key.
+- **Clean-tree guard:** `--main` refuses to push if there are uncommitted changes, and warns when you are on another branch.
 - **Docs-only skip:** `deploy.yml` ignores `docs/**` and `*.md` changes on push so documentation edits don't burn macOS runner minutes.
 - **Monotonic build numbers:** `CFBundleVersion` is set to `github.run_number` and verified inside the built `.xcarchive` before upload.
 - **Private repo cost protection:** `ci-linux.yml` and `ci-macos.yml` are `workflow_dispatch` only by default, because private GitHub repositories bill macOS runner minutes at 10×.

@@ -702,8 +702,7 @@ fn build_job_args(
         "--home".to_string(),
         paths.home.to_string_lossy().to_string(),
     ];
-    if !proj_dir.is_empty() && !matches!(action, "setup" | "setup_xcode" | "sim_setup" | "sim_hub")
-    {
+    if !proj_dir.is_empty() && !matches!(action, "setup" | "setup_xcode" | "sim_hub") {
         args.push("-C".to_string());
         args.push(proj_dir.to_string());
     }
@@ -806,14 +805,13 @@ fn build_job_args(
             let wf = payload
                 .get("workflow")
                 .and_then(|v| v.as_str())
-                .unwrap_or("ci-macos.yml")
+                .unwrap_or("")
                 .trim();
-            args.extend(["deploy".into(), "--workflow".into(), wf.into()]);
-            Ok((
-                args,
-                format!("CI Verify ({wf})"),
-                Some("deploy".to_string()),
-            ))
+            args.push("deploy".into());
+            if !wf.is_empty() {
+                args.extend(["--workflow".into(), wf.into()]);
+            }
+            Ok((args, "CI Verify".to_string(), Some("deploy".to_string())))
         }
         "deploy_main" => {
             args.extend(["deploy".into(), "--main".into()]);

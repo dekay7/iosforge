@@ -10,10 +10,10 @@ use crate::config::{
 use crate::error::{ForgeError, Result};
 use crate::paths::{DEFAULT_DEVICE_MODEL, DEFAULT_IOS_RUNTIME};
 use crate::templates::{
-    render_app_swift, render_app_test, render_ci_linux_workflow, render_ci_macos_workflow,
-    render_content_view, render_core_package_swift, render_core_source, render_core_test,
-    render_deploy_workflow, render_export_options_plist, render_project_gitignore,
-    render_project_yml,
+    render_app_icon_contents, render_app_swift, render_app_test, render_ci_linux_workflow,
+    render_ci_macos_workflow, render_content_view, render_core_package_swift, render_core_source,
+    render_core_test, render_deploy_workflow, render_export_options_plist,
+    render_project_gitignore, render_project_yml, APP_ICON_PNG,
 };
 use crate::util::{info, ok, warn};
 
@@ -27,7 +27,7 @@ fn sanitize_swift_name(raw: &str) -> Result<String> {
     Ok(cleaned)
 }
 
-fn write_if_missing(path: &Path, content: &str, force: bool) -> Result<bool> {
+fn write_if_missing(path: &Path, content: impl AsRef<[u8]>, force: bool) -> Result<bool> {
     if path.exists() && !force {
         return Ok(false);
     }
@@ -93,11 +93,9 @@ pub fn init_project(
             interval: "2min".to_string(),
         },
         deploy: DeployConfig {
-            workflow: "deploy.yml".to_string(),
-            export_options: "scripts/ExportOptions.plist".to_string(),
-            main_branch: "main".to_string(),
             team_id: team_id.to_string(),
             signing_cn: format!("{app_name} CI"),
+            ..DeployConfig::default()
         },
     };
 
@@ -136,6 +134,12 @@ pub fn init_project(
             render_content_view(&app_name),
         ),
         (
+            root.join(format!(
+                "{app_name}/Assets.xcassets/AppIcon.appiconset/Contents.json"
+            )),
+            render_app_icon_contents().to_string(),
+        ),
+        (
             root.join(format!("{app_name}Tests/{app_name}Tests.swift")),
             render_app_test(&app_name),
         ),
@@ -145,15 +149,17 @@ pub fn init_project(
         ),
         (
             root.join(".github/workflows/ci-linux.yml"),
-            render_ci_linux_workflow(&app_name, &cfg.check.swift_packages),
+            render_ci_linux_workflow(&cfg.check.swift_packages),
         ),
         (
             root.join(".github/workflows/ci-macos.yml"),
-            render_ci_macos_workflow(&app_name),
+            render_ci_macos_workflow(&app_name, &app_name),
         ),
         (
             root.join(".github/workflows/deploy.yml"),
             render_deploy_workflow(
+                &app_name,
+                &app_name,
                 &app_name,
                 &cfg.check.swift_packages,
                 &cfg.deploy.export_options,
@@ -161,7 +167,11 @@ pub fn init_project(
         ),
     ];
 
-    let mut created = 0usize;
+    // Apple refuses uploads without an icon, so start with a placeholder.
+    let icon = root.join(format!(
+        "{app_name}/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+    ));
+    let mut created = usize::from(write_if_missing(&icon, APP_ICON_PNG, force)?);
     for (path, content) in files {
         if write_if_missing(&path, &content, force)? {
             created += 1;
@@ -204,28 +214,32 @@ pub fn adopt_project(
     }
 
     if with_workflows {
-        let wf_files = [
+        let mut wf_files = vec![
             (
                 root.join("scripts/ExportOptions.plist"),
                 render_export_options_plist(&cfg.deploy.team_id),
             ),
             (
-                root.join(".github/workflows/ci-linux.yml"),
-                render_ci_linux_workflow(&cfg.name, &cfg.check.swift_packages),
-            ),
-            (
                 root.join(".github/workflows/ci-macos.yml"),
-                render_ci_macos_workflow(&cfg.name),
+                render_ci_macos_workflow(&cfg.name, cfg.effective_scheme()),
             ),
             (
                 root.join(".github/workflows/deploy.yml"),
                 render_deploy_workflow(
                     &cfg.name,
+                    cfg.effective_scheme(),
+                    cfg.effective_app_name(),
                     &cfg.check.swift_packages,
                     &cfg.deploy.export_options,
                 ),
             ),
         ];
+        if !cfg.check.swift_packages.is_empty() {
+            wf_files.push((
+                root.join(".github/workflows/ci-linux.yml"),
+                render_ci_linux_workflow(&cfg.check.swift_packages),
+            ));
+        }
         for (path, content) in wf_files {
             if write_if_missing(&path, &content, force)? {
                 ok(&format!("Wrote {}", path.display()));
@@ -292,5 +306,25 @@ mod tests {
             std::fs::read_to_string(wf.join("deploy.yml")).unwrap(),
             "# custom\n"
         );
+    }
+
+    #[test]
+    fn workflows_only_test_packages_that_exist() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("project.yml"), "name: Plain\n").unwrap();
+        adopt_project(tmp.path(), true, "", false).unwrap();
+        let wf = tmp.path().join(".github/workflows");
+        assert!(!wf.join("ci-linux.yml").exists());
+        let deploy = std::fs::read_to_string(wf.join("deploy.yml")).unwrap();
+        assert!(!deploy.contains("swift test") && !deploy.contains("needs:"));
+
+        let with_core = tmp.path().join("WithCore");
+        init_project(&with_core, None, None, "", false).unwrap();
+        for root in [tmp.path(), &with_core] {
+            let text = std::fs::read_to_string(root.join(".github/workflows/deploy.yml")).unwrap();
+            let yaml: serde_norway::Value = serde_norway::from_str(&text).unwrap();
+            assert!(yaml["jobs"]["testflight"]["steps"].is_sequence());
+            assert_eq!(yaml["jobs"].get("core").is_some(), root == with_core);
+        }
     }
 }
