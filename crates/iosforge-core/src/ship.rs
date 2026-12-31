@@ -77,6 +77,38 @@ fn api_key_env(cfg: &ProjectConfig, paths: &ForgePaths) -> Result<Vec<(&'static 
     }
 }
 
+/// Where a compiled asset catalog's metadata block names its platform, padded with zeros.
+const CAR_PLATFORM: std::ops::Range<usize> = 516..772;
+
+/// The Linux icon compiler names "ios" as the platform of every catalog. Apple's own Watch
+/// catalogs say "watch", and App Store Connect refuses a Watch app whose catalog does not (90562).
+fn label_watch_catalog(car: &mut [u8]) -> Result<()> {
+    let block = car.windows(CAR_PLATFORM.end).position(|w| {
+        w.starts_with(b"META\0") && matches!(&w[516..522], b"ios\0\0\0" | b"watch\0")
+    });
+    let start = block
+        .ok_or_else(|| ForgeError::new("An asset catalog in the Watch app names no platform."))?;
+    let field = &mut car[start + CAR_PLATFORM.start..start + CAR_PLATFORM.end];
+    field.fill(0);
+    field[..5].copy_from_slice(b"watch");
+    Ok(())
+}
+
+/// Must run before signing, which seals every file.
+fn label_watch_catalogs(dir: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            label_watch_catalogs(&path)?;
+        } else if path.extension().is_some_and(|e| e == "car") {
+            let mut car = std::fs::read(&path)?;
+            label_watch_catalog(&mut car)?;
+            std::fs::write(&path, car)?;
+        }
+    }
+    Ok(())
+}
+
 /// Apps, extensions, frameworks and libraries in `bundle`, innermost first, itself last.
 fn code_inside(bundle: &Path) -> Vec<PathBuf> {
     fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
@@ -318,6 +350,7 @@ pub fn ship_local(cfg: &ProjectConfig, paths: &ForgePaths, opts: &ShipOptions) -
     let watch = cfg.has_watch_app().then_some(watch.as_path());
     if let Some(watch) = watch {
         verify_embedded_watch_app(cfg, &app, &plist, "device")?;
+        label_watch_catalogs(watch)?;
         // x86Sim makes profiles for an app and its extensions, but not for a Watch app inside.
         let out = text(&work.join("identity-watch"));
         ship(&[kind, &text(watch), &out], &credentials)?;
@@ -395,6 +428,21 @@ mod tests {
             Some(id.join("W-entitlements.plist"))
         );
         assert_eq!(of(&app.join("Frameworks/F.framework"), &app), None);
+    }
+
+    #[test]
+    fn watch_catalogs_name_the_watch() {
+        let mut car = b"BOMStore METADATA".to_vec();
+        let start = car.len();
+        car.extend([0; 1028]);
+        car[start..start + 4].copy_from_slice(b"META");
+        car[start + 516..start + 519].copy_from_slice(b"ios");
+        let before = car.len();
+        label_watch_catalog(&mut car).unwrap();
+        assert_eq!(&car[start + 516..start + 523], b"watch\0\0");
+        assert_eq!(car.len(), before);
+        label_watch_catalog(&mut car).unwrap();
+        assert!(label_watch_catalog(&mut [0; 2000]).is_err());
     }
 
     #[test]
