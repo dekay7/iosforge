@@ -27,7 +27,7 @@ The app itself is small: one 13 MB program using about 10 MB of memory when idle
 - **Prebuilt install:** No Rust or compiler required on x86-64 Linux or WSL 2 (the installer downloads and verifies a static release binary). Building from source requires `build-essential` and the Rust stable toolchain (`https://rustup.rs`).
 - **Disk and RAM:** 45 GB free during iOS simulator unpack (~30 GB after); 8 GB RAM minimum (16 GB recommended).
 - **Apple Developer Program ($99/year):** Required to download Xcode from `developer.apple.com` and to sign and upload TestFlight and App Store builds.
-- **Apple Software and Licensing:** `iosforge` contains no Apple code, SDKs, or simulator runtimes and never redistributes Apple software. Apple's Xcode and Apple SDKs Agreement restricts Xcode, Apple SDKs, and simulators to Apple-branded computers running macOS. Running the local Linux or WSL build and simulator toolchain is your responsibility, and you are responsible for complying with Apple's agreements. Signed App Store and TestFlight release builds run on GitHub-hosted macOS runners.
+- **Apple Software and Licensing:** `iosforge` contains no Apple code, SDKs, or simulator runtimes and never redistributes Apple software. Apple's Xcode and Apple SDKs Agreement restricts Xcode, Apple SDKs, and simulators to Apple-branded computers running macOS. Running the local Linux or WSL build and simulator toolchain is your responsibility, and you are responsible for complying with Apple's agreements. Signed release builds run on GitHub-hosted macOS runners unless you choose `iosforge deploy --local` and accept that risk.
 - **Trademarks and Credits:** Built on [x86Sim](https://github.com/x86sim/x86sim) (GPL-3.0), [xtool](https://github.com/xtool-org/xtool) (MIT), and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (MIT). Apple, iOS, iPhone, iPad, Xcode, TestFlight, Swift, App Store, and macOS are trademarks of Apple Inc. `iosforge` is not affiliated with or endorsed by Apple Inc.
 
 ---
@@ -144,6 +144,7 @@ iosforge adopt --with-workflows
 | `iosforge watch install\|run\|status` | Runs automated checks and cached simulator tests on every new local branch commit. A failure is retried once; `watch run --retry-failed` tries again |
 | `iosforge signing request\|store\|asc\|status` | Generates local RSA key and CSR, converts `.cer` to `.p12`, and uploads all 5 TestFlight GitHub Secrets |
 | `iosforge deploy [--workflow ...] [--main] [--dry-run]` | Secret-leak guard, then a macOS CI check of your current files on a temporary branch (`ci-macos.yml`), or with `--main` a TestFlight release (`deploy.yml`) |
+| `iosforge deploy --local --accept-risk [--dry-run]` | Builds, signs and uploads a TestFlight release on this machine, without GitHub. [Read about the risk first](docs/SIGNING_AND_DEPLOY.md#releasing-without-github) |
 | `iosforge update [--check]` | Installs the newest release after verifying it. The web interface shows a notice with an Update button |
 | `iosforge xtool ...` / `iosforge x86sim ...` | Direct pass-through to managed tools with `PATH` pre-configured |
 

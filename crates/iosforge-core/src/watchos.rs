@@ -62,17 +62,17 @@ pub fn tools_installed(paths: &ForgePaths) -> bool {
         && home.join(ACTOOL).is_file()
 }
 
-fn require_tools(paths: &ForgePaths) -> Result<()> {
+pub(crate) fn require_tools(paths: &ForgePaths) -> Result<()> {
     if tools_installed(paths) {
         return Ok(());
     }
     Err(ForgeError::new(
-        "This project has an Apple Watch app, and the Watch build tools are not installed. Run `iosforge setup --watchos --xcode <Xcode.xip>`.",
+        "This needs the Watch build tools, which also make local releases. Run `iosforge setup --watchos --xcode <Xcode.xip>`.",
     ))
 }
 
 /// Run a command in the Watch tools' own home folder, with `extra` variables on top.
-fn run_isolated(
+pub(crate) fn run_isolated(
     paths: &ForgePaths,
     extra: &[(&str, String)],
     cwd: Option<&Path>,
@@ -108,7 +108,7 @@ fn run_isolated(
     run_cmd("env", &args, cwd, Some(&env), false, true, None)
 }
 
-fn x86sim(paths: &ForgePaths) -> Result<String> {
+pub(crate) fn x86sim(paths: &ForgePaths) -> Result<String> {
     paths
         .find_tool("x86sim")
         .map(|p| p.to_string_lossy().to_string())
@@ -339,7 +339,7 @@ pub fn install_tools(paths: &ForgePaths, xip: Option<&Path>) -> Result<()> {
 }
 
 /// XcodeGen names the project after `name` in its spec, which need not be the one in iosforge.toml.
-fn project_file(cfg: &ProjectConfig) -> String {
+pub(crate) fn project_file(cfg: &ProjectConfig) -> String {
     let expected = format!("{}.xcodeproj", cfg.name);
     let found = std::fs::read_dir(&cfg.root)
         .into_iter()

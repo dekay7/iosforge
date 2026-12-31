@@ -15,6 +15,7 @@ use crate::paths::{
     DEFAULT_XTOOL_VERSION,
 };
 use crate::scaffold::{adopt_project, init_project};
+use crate::ship::{ship_local, store_local_api_key, ShipOptions};
 use crate::signing::{
     get_signing_status, request_certificate, store_asc_credentials, store_certificate,
 };
@@ -129,6 +130,15 @@ enum Commands {
         workflow: Option<String>,
         #[arg(long)]
         main: bool,
+        /// Build, sign and upload to TestFlight on this machine, without GitHub
+        #[arg(long, conflicts_with_all = ["main", "workflow"])]
+        local: bool,
+        /// With --local: go on although Apple's terms allow its SDKs only on Apple computers
+        #[arg(long, requires = "local")]
+        accept_risk: bool,
+        /// With --local: default is one more than the last
+        #[arg(long, requires = "local")]
+        build_number: Option<u64>,
         #[arg(long)]
         dry_run: bool,
     },
@@ -245,6 +255,9 @@ enum SigningCommands {
         issuer_id: String,
         #[arg(long)]
         p8: PathBuf,
+        /// Keep the key on this machine for `deploy --local` instead of in GitHub secrets
+        #[arg(long)]
+        local: bool,
         #[arg(long)]
         repo: Option<String>,
     },
@@ -423,8 +436,13 @@ fn dispatch(cli: Cli) -> Result<i32, ForgeError> {
                     key_id,
                     issuer_id,
                     p8,
+                    local,
                     repo,
                 } => {
+                    if local {
+                        store_local_api_key(&cfg, &paths, &key_id, &issuer_id, &p8)?;
+                        return Ok(0);
+                    }
                     store_asc_credentials(&cfg, &paths, &key_id, &issuer_id, &p8, repo.as_deref())?;
                     Ok(0)
                 }
@@ -454,9 +472,21 @@ fn dispatch(cli: Cli) -> Result<i32, ForgeError> {
         Commands::Deploy {
             workflow,
             main,
+            local,
+            accept_risk,
+            build_number,
             dry_run,
         } => {
             let cfg = load_project_config(proj_dir, false)?;
+            if local {
+                let opts = ShipOptions {
+                    dry_run,
+                    accept_risk,
+                    build_number,
+                };
+                ship_local(&cfg, &paths, &opts)?;
+                return Ok(0);
+            }
             run_deploy(&cfg, &paths, workflow.as_deref(), main, dry_run)
         }
         Commands::Ui {

@@ -41,4 +41,4 @@ Things to know when writing a test: the Watch goes back to its clock when idle, 
 
 ## Release
 
-The Watch app ships inside the iPhone app, so `iosforge deploy --main` releases both. `iosforge build` and the workflow from `iosforge adopt --with-workflows` check that the Watch app is inside and that its versions match, because App Store Connect refuses it otherwise.
+The Watch app ships inside the iPhone app, so `iosforge deploy --main` and `iosforge deploy --local` release both. `iosforge build` and the workflow from `iosforge adopt --with-workflows` check that the Watch app is inside and that its versions match, because App Store Connect refuses it otherwise.

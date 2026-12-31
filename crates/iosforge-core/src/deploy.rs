@@ -12,7 +12,7 @@ use crate::error::{ForgeError, Result};
 use crate::paths::ForgePaths;
 use crate::util::{info, ok, run_cmd, warn};
 
-fn git_out(repo_root: &Path, args: &[&str]) -> Result<String> {
+pub(crate) fn git_out(repo_root: &Path, args: &[&str]) -> Result<String> {
     let root_s = repo_root.to_string_lossy().to_string();
     let mut full = vec!["-C", &root_s];
     full.extend_from_slice(args);

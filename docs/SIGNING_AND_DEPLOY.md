@@ -1,6 +1,6 @@
 # Signing & TestFlight Deployment
 
-Signed Release archives and TestFlight uploads always run on GitHub's hosted macOS runner (`macos-26`) using your **$99/year Apple Developer Program** membership.
+Signed Release archives and TestFlight uploads run on GitHub's hosted macOS runner (`macos-26`), or [on your own machine](#releasing-without-github), using your **$99/year Apple Developer Program** membership.
 
 `iosforge` automates the tricky parts so you never hit Apple's certificate limit or accidentally commit a private key.
 
@@ -65,6 +65,23 @@ iosforge deploy --main --dry-run
 # Push clean HEAD to main and watch the TestFlight upload
 iosforge deploy --main
 ```
+
+## Releasing Without GitHub
+
+> **Risk:** Apple's agreement allows its SDKs only on Apple-branded computers. An app signed or uploaded from Linux is built outside those terms, which could put your Apple Developer Program membership at risk. This is not legal advice. The command refuses until you add `--accept-risk`.
+
+```bash
+iosforge setup --watchos --xcode ~/Downloads/Xcode.xip    # the release tools; also for apps without a Watch app
+iosforge signing asc --local --key-id XXXXXXXXXX --issuer-id 00000000-0000-0000-0000-000000000000 --p8 ~/Downloads/AuthKey_XXXXXXXXXX.p8
+
+iosforge deploy --local --accept-risk --dry-run           # build, sign with a test identity, check, send nothing
+iosforge deploy --local --accept-risk                     # the same with your identity, then upload to TestFlight
+```
+
+It runs `iosforge check`, builds a Release archive from the committed files, signs the app with its extensions and Watch app, checks the result against what App Store Connect rejects, and uploads it. Nothing is pushed to git.
+
+- **Certificate:** the first release makes an Apple Distribution certificate. Its private key stays in `~/.local/share/iosforge/watchos/.config/omarchy-apple-dev`. Back that folder up: Apple allows only a few of these certificates per team.
+- **Build number:** one more than the last number used here or by the GitHub workflow. Set another with `--build-number`. Apple refuses a number twice, so after a local release a GitHub release needs a higher one or a new version.
 
 ### Safety Guards Built In
 

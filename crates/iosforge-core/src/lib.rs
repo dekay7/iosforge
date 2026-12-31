@@ -10,6 +10,7 @@ pub mod doctor;
 pub mod error;
 pub mod paths;
 pub mod scaffold;
+pub mod ship;
 pub mod signing;
 pub mod simulator;
 pub mod templates;
