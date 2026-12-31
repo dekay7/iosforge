@@ -8,7 +8,8 @@ use crate::config::{project_key, slugify, ProjectConfig};
 use crate::error::{ForgeError, Result};
 use crate::paths::{detect_host, ForgePaths};
 use crate::toolchain::link_apple_helpers;
-use crate::util::{info, ok, run_cmd, set_executable, warn};
+use crate::util::{info, ok, run_cmd, set_executable, warn, CmdOutput};
+use crate::watchos;
 
 /// Generated next to `project.yml`, whose relative paths it shares. Never a name a project would use.
 const RIG_SPEC: &str = ".iosforge-rig.yml";
@@ -220,7 +221,7 @@ pub fn sim_setup(
 }
 
 /// One test run at a time per simulated phone, whether started by hand, the web page or the watcher.
-fn lock_device(paths: &ForgePaths, device: &str) -> Result<std::fs::File> {
+pub(crate) fn lock_device(paths: &ForgePaths, device: &str) -> Result<std::fs::File> {
     let dir = paths.state.join("locks");
     std::fs::create_dir_all(&dir)?;
     let file = std::fs::OpenOptions::new()
@@ -251,6 +252,42 @@ fn device_is_running(check_json: &str, device: &str) -> bool {
         }
     }
     serde_json::from_str(check_json).is_ok_and(|v| search(&v, device))
+}
+
+fn run_sim(paths: &ForgePaths, args: &[&str], capture: bool, check: bool) -> Result<CmdOutput> {
+    let (prog, prefix) = paths.tool_cmd("x86sim");
+    let mut full: Vec<&str> = prefix.iter().map(|s| s.as_str()).collect();
+    full.extend(args);
+    let env = paths.build_env();
+    run_cmd(&prog, &full, None, Some(&env), capture, check, None)
+}
+
+pub(crate) fn sim_cmd(paths: &ForgePaths, args: &[&str]) -> Result<()> {
+    run_sim(paths, args, false, true).map(|_| ())
+}
+
+pub(crate) fn sim_out(paths: &ForgePaths, args: &[&str]) -> Result<String> {
+    run_sim(paths, args, true, true).map(|out| out.stdout)
+}
+
+pub(crate) fn is_running(paths: &ForgePaths, device: &str) -> bool {
+    run_sim(paths, &["check", "--json"], true, false)
+        .is_ok_and(|out| device_is_running(&out.stdout, device))
+}
+
+/// Boot a device and wait for its home screen. A boot sometimes hangs with the screen on and
+/// nothing answering, however long one waits; starting over fixes it.
+pub(crate) fn boot_device(paths: &ForgePaths, device: &str) -> Result<()> {
+    info(&format!("Booting simulated device '{device}'..."));
+    sim_cmd(paths, &["start", device, "--wait", "600"])?;
+    let wait = ["--phone", device, "wait", "home", "120"];
+    if run_sim(paths, &wait, false, false)?.success() {
+        return Ok(());
+    }
+    warn(&format!("'{device}' does not answer. Restarting it..."));
+    sim_cmd(paths, &["stop", device])?;
+    sim_cmd(paths, &["start", device, "--wait", "600"])?;
+    sim_cmd(paths, &["--phone", device, "wait", "home", "600"])
 }
 
 /// How many tests a bundle ran, from the results file x86sim writes.
@@ -295,6 +332,9 @@ pub fn sim_test(
 ) -> Result<()> {
     let env = paths.build_env();
     for tool in ["xcodegen", "xtool", "x86sim"] {
+        if tool == "xtool" && cfg.has_watch_app() {
+            continue;
+        }
         if paths.find_tool(tool).is_none() {
             return Err(ForgeError::new(format!(
                 "Required tool '{tool}' not found. Run `iosforge doctor`."
@@ -337,10 +377,7 @@ pub fn sim_test(
     }
 
     // A phone someone already has open stays open afterwards.
-    let mut check_args: Vec<&str> = sim_prefix.iter().map(|s| s.as_str()).collect();
-    check_args.extend(["check", "--json"]);
-    let was_running = run_cmd(&sim_prog, &check_args, None, Some(&env), true, false, None)
-        .is_ok_and(|out| device_is_running(&out.stdout, &device));
+    let was_running = is_running(paths, &device);
 
     let run_result = (|| -> Result<()> {
         let rig_s = rig_spec_path.to_string_lossy().to_string();
@@ -359,49 +396,30 @@ pub fn sim_test(
         info(&format!(
             "Building '{rig_scheme}' for arm64-apple-ios-simulator..."
         ));
-        let mut xt_args: Vec<&str> = xt_prefix.iter().map(|s| s.as_str()).collect();
-        xt_args.extend([
-            "dev",
-            "build",
-            "--scheme",
-            &rig_scheme,
-            "--triple",
-            "arm64-apple-ios-simulator",
-        ]);
-        run_cmd(
-            &xt_prog,
-            &xt_args,
-            Some(&cfg.root),
-            Some(&env),
-            false,
-            true,
-            None,
-        )?;
+        if cfg.has_watch_app() {
+            watchos::xcodebuild(cfg, paths, "simulator", &rig_scheme, &[])?;
+        } else {
+            let mut xt_args: Vec<&str> = xt_prefix.iter().map(|s| s.as_str()).collect();
+            xt_args.extend([
+                "dev",
+                "build",
+                "--scheme",
+                &rig_scheme,
+                "--triple",
+                "arm64-apple-ios-simulator",
+            ]);
+            run_cmd(
+                &xt_prog,
+                &xt_args,
+                Some(&cfg.root),
+                Some(&env),
+                false,
+                true,
+                None,
+            )?;
+        }
 
-        info(&format!("Booting simulated device '{device}'..."));
-        let mut start_args: Vec<&str> = sim_prefix.iter().map(|s| s.as_str()).collect();
-        start_args.extend(["start", &device, "--wait", "600"]);
-        run_cmd(
-            &sim_prog,
-            &start_args,
-            Some(&cfg.root),
-            Some(&env),
-            false,
-            true,
-            None,
-        )?;
-
-        let mut wait_args: Vec<&str> = sim_prefix.iter().map(|s| s.as_str()).collect();
-        wait_args.extend(["--phone", &device, "wait", "home", "600"]);
-        run_cmd(
-            &sim_prog,
-            &wait_args,
-            Some(&cfg.root),
-            Some(&env),
-            false,
-            true,
-            None,
-        )?;
+        boot_device(paths, &device)?;
 
         let mut bundles = cfg.sim.test_bundles.clone();
         for k in cfg.sim.package_test_targets.keys() {
@@ -505,7 +523,7 @@ pub fn sim_passthrough(
     cfg: &ProjectConfig,
     paths: &ForgePaths,
     args: &[String],
-    with_phone: bool,
+    device: Option<&str>,
 ) -> Result<()> {
     if paths.find_tool("x86sim").is_none() {
         return Err(ForgeError::new(
@@ -514,8 +532,8 @@ pub fn sim_passthrough(
     }
     let (prog, prefix) = paths.tool_cmd("x86sim");
     let mut full: Vec<&str> = prefix.iter().map(|s| s.as_str()).collect();
-    if with_phone {
-        full.extend(["--phone", &cfg.sim.device_name]);
+    if let Some(device) = device {
+        full.extend(["--phone", device]);
     }
     for a in args {
         full.push(a.as_str());
@@ -577,6 +595,7 @@ pub(crate) mod tests {
         let calls = paths.home.join("calls.log");
         let sim = format!(
             r#"echo "$*" >> '{}'
+case "$*" in *"wait home 120") [ -e '{}/hangs' ] && exit 1;; esac
 [ "$1" = check ] && cat '{}/running.json' 2>/dev/null
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -590,6 +609,7 @@ done
 case "$only" in ""|"${{bundle}}Class/testA"|"$bundle/${{bundle}}Class/testA") n=1;; *) n=0;; esac
 mkdir -p "$out"; echo "{{\"counts\":{{\"total\":$n}}}}" > "$out/results.json""#,
             calls.display(),
+            paths.home.display(),
             paths.home.display()
         );
         for (path, script) in [
@@ -663,6 +683,22 @@ mkdir -p "$out"; echo "{{\"counts\":{{\"total\":$n}}}}" > "$out/results.json""#,
         std::fs::write(paths.home.join("running.json"), running).unwrap();
         sim_test(&cfg, &paths, None, None, false).unwrap();
         assert_eq!(stops(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_phone_that_hangs_while_booting_is_restarted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, paths) = project(tmp.path());
+        let calls = fake_tools(&paths);
+        let restarts = || {
+            boot_device(&paths, "p").unwrap();
+            let text = std::fs::read_to_string(&calls).unwrap();
+            text.lines().filter(|l| *l == "stop p").count()
+        };
+        assert_eq!(restarts(), 0);
+        std::fs::write(paths.home.join("hangs"), "").unwrap();
+        assert_eq!(restarts(), 1);
     }
 
     #[test]

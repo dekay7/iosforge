@@ -18,6 +18,7 @@ pub mod ui_server;
 pub mod update;
 pub mod util;
 pub mod watcher;
+pub mod watchos;
 pub mod web;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

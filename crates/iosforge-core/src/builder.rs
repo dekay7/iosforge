@@ -6,6 +6,7 @@ use crate::config::ProjectConfig;
 use crate::error::{ForgeError, Result};
 use crate::paths::ForgePaths;
 use crate::util::{info, ok, run_cmd};
+use crate::watchos;
 
 /// Returns whether there was anything to run.
 pub fn run_check(cfg: &ProjectConfig, paths: &ForgePaths) -> Result<bool> {
@@ -87,6 +88,8 @@ pub fn verify_app_bundle(
     let expected_platform = match target {
         "simulator" => Some("iPhoneSimulator"),
         "device" => Some("iPhoneOS"),
+        "watch-simulator" => Some("WatchSimulator"),
+        "watch-device" => Some("WatchOS"),
         _ => None,
     };
 
@@ -154,15 +157,21 @@ pub fn run_build(
     let triple = match target {
         "simulator" => "arm64-apple-ios-simulator",
         "device" => "arm64-apple-ios",
+        "watch-simulator" | "watch-device" if cfg.has_watch_app() => "",
+        "watch-simulator" | "watch-device" => {
+            return Err(ForgeError::new(
+                "This project has no Watch app. Set `scheme` under [watchos] in iosforge.toml.",
+            ))
+        }
         _ => {
             return Err(ForgeError::new(format!(
-                "Unknown build target '{target}'. Choose 'simulator' or 'device'."
+                "Unknown build target '{target}'. Choose 'simulator', 'device', 'watch-simulator' or 'watch-device'."
             )))
         }
     };
 
     let env = paths.build_env();
-    if paths.find_tool("xtool").is_none() {
+    if !cfg.has_watch_app() && paths.find_tool("xtool").is_none() {
         return Err(ForgeError::new(
             "xtool not found. Run `iosforge setup` first.",
         ));
@@ -186,6 +195,34 @@ pub fn run_build(
             true,
             None,
         )?;
+    }
+
+    if cfg.has_watch_app() {
+        let watch_only = target.starts_with("watch-");
+        let scheme = scheme_override.unwrap_or(if watch_only {
+            &cfg.watchos.scheme
+        } else {
+            cfg.effective_scheme()
+        });
+        info(&format!(
+            "Building scheme '{scheme}' for {target} with the Watch build tools..."
+        ));
+        let app = watchos::xcodebuild(cfg, paths, target, scheme, extra_args)?;
+        if verify && watch_only {
+            verify_app_bundle(&app, target, &[], &[])?;
+        } else if verify {
+            let phone = verify_app_bundle(
+                &app,
+                target,
+                &cfg.build.expected_plugins,
+                &cfg.build.required_plist_keys,
+            )?;
+            watchos::verify_embedded_watch_app(cfg, &app, &phone, target)?;
+        }
+        if verify {
+            ok(&format!("Verified app bundle: {}", app.display()));
+        }
+        return Ok(app);
     }
 
     let use_scheme = scheme_override.unwrap_or_else(|| cfg.effective_scheme());

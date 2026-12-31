@@ -17,6 +17,8 @@ pub const DEFAULT_XCODEGEN_VERSION: &str = "2.49.1";
 pub const DEFAULT_X86SIM_VERSION: &str = "0.23.0";
 pub const DEFAULT_IOS_RUNTIME: &str = "24B8117";
 pub const DEFAULT_DEVICE_MODEL: &str = "iPhone 17";
+pub const DEFAULT_WATCHOS_RUNTIME: &str = "24S118";
+pub const DEFAULT_WATCH_MODEL: &str = "Apple Watch Series 11 (46mm)";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostInfo {
@@ -132,7 +134,18 @@ impl ForgePaths {
         self.home.join("applebin")
     }
 
-    fn tool_dirs(&self) -> Vec<PathBuf> {
+    /// Home folder of the Watch build tools. Apart from the user's own, because they and the
+    /// iPhone tools would overwrite each other's SDK.
+    pub fn watchos_home(&self) -> PathBuf {
+        self.home.join("watchos")
+    }
+
+    /// Development libraries unpacked for the Watch tools when the system has none.
+    pub fn watchos_sysroot(&self) -> PathBuf {
+        self.home.join("watchos-sysroot")
+    }
+
+    pub(crate) fn tool_dirs(&self) -> Vec<PathBuf> {
         ["swift/usr/bin", "xcodegen", "bin", "applebin"]
             .iter()
             .map(|rel| self.home.join(rel))

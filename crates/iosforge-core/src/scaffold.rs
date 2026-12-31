@@ -73,6 +73,7 @@ pub fn init_project(
                 "CFBundleExecutable".to_string(),
             ],
         },
+        watchos: Default::default(),
         sim: SimulatorConfig {
             device_name: slugify(&app_name),
             device_model: DEFAULT_DEVICE_MODEL.to_string(),
@@ -163,6 +164,7 @@ pub fn init_project(
                 &app_name,
                 &cfg.check.swift_packages,
                 &cfg.deploy.export_options,
+                cfg.watch_app_name(),
             ),
         ),
     ];
@@ -231,6 +233,7 @@ pub fn adopt_project(
                     cfg.effective_app_name(),
                     &cfg.check.swift_packages,
                     &cfg.deploy.export_options,
+                    cfg.watch_app_name(),
                 ),
             ),
         ];
@@ -318,9 +321,23 @@ mod tests {
         let deploy = std::fs::read_to_string(wf.join("deploy.yml")).unwrap();
         assert!(!deploy.contains("swift test") && !deploy.contains("needs:"));
 
+        assert!(!deploy.contains("/Watch/"));
+
+        let with_watch = tmp.path().join("Sky");
+        std::fs::create_dir_all(&with_watch).unwrap();
+        std::fs::write(
+            with_watch.join("project.yml"),
+            "name: Sky\ntargets:\n  Sky: { type: application, platform: iOS }\n  SkyWatch: { type: application, platform: watchOS }\n",
+        )
+        .unwrap();
+        adopt_project(&with_watch, true, "", false).unwrap();
+        let deploy =
+            std::fs::read_to_string(with_watch.join(".github/workflows/deploy.yml")).unwrap();
+        assert!(deploy.contains("Sky.app/Watch/SkyWatch.app/Info.plist"));
+
         let with_core = tmp.path().join("WithCore");
         init_project(&with_core, None, None, "", false).unwrap();
-        for root in [tmp.path(), &with_core] {
+        for root in [tmp.path(), &with_watch, &with_core] {
             let text = std::fs::read_to_string(root.join(".github/workflows/deploy.yml")).unwrap();
             let yaml: serde_norway::Value = serde_norway::from_str(&text).unwrap();
             assert!(yaml["jobs"]["testflight"]["steps"].is_sequence());

@@ -18,11 +18,12 @@ use crate::scaffold::{adopt_project, init_project};
 use crate::signing::{
     get_signing_status, request_certificate, store_asc_credentials, store_certificate,
 };
-use crate::simulator::{sim_hub, sim_passthrough, sim_setup, sim_test};
+use crate::simulator::{boot_device, sim_hub, sim_passthrough, sim_setup, sim_test};
 use crate::toolchain::run_setup;
 use crate::update::{remind, run_update};
 use crate::util::{err, run_cmd};
 use crate::watcher::{install_systemd_timer, print_watch_status, run_watch_once};
+use crate::watchos;
 use crate::web::{access_key, run_web, UiOptions};
 
 #[derive(Parser)]
@@ -57,6 +58,9 @@ enum Commands {
         /// Path to downloaded Xcode.xip to install into xtool
         #[arg(long)]
         xcode: Option<PathBuf>,
+        /// Install the Apple Watch build tools, made from the same Xcode.xip
+        #[arg(long)]
+        watchos: bool,
         #[arg(long, default_value = DEFAULT_SWIFT_VERSION)]
         swift_version: String,
         #[arg(long, default_value = DEFAULT_XTOOL_VERSION)]
@@ -92,7 +96,7 @@ enum Commands {
     Check,
     /// Generate Xcode project and build the iOS app with xtool
     Build {
-        #[arg(long, default_value = "simulator", value_parser = ["simulator", "device"])]
+        #[arg(long, default_value = "simulator", value_parser = ["simulator", "device", "watch-simulator", "watch-device"])]
         target: String,
         #[arg(long)]
         scheme: Option<String>,
@@ -103,6 +107,9 @@ enum Commands {
     },
     /// Manage and test on the simulated iPhone (x86Sim)
     Sim {
+        /// Use the simulated Apple Watch (start, stop, screenshot, ui)
+        #[arg(long)]
+        watch: bool,
         #[command(subcommand)]
         command: SimCommands,
     },
@@ -191,6 +198,13 @@ enum SimCommands {
         #[arg(long)]
         keep_running: bool,
     },
+    /// Test the Watch app together with its iPhone app on a paired iPhone and Watch
+    TestWatch {
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        keep_running: bool,
+    },
     Screenshot {
         output: String,
     },
@@ -251,10 +265,15 @@ fn dispatch(cli: Cli) -> Result<i32, ForgeError> {
         }
         Commands::Setup {
             xcode,
+            watchos,
             swift_version,
             xtool_version,
             xcodegen_version,
         } => {
+            if watchos {
+                watchos::install_tools(&paths, xcode.as_deref())?;
+                return Ok(0);
+            }
             run_setup(
                 &paths,
                 xcode.as_deref(),
@@ -304,8 +323,14 @@ fn dispatch(cli: Cli) -> Result<i32, ForgeError> {
             run_build(&cfg, &paths, &target, scheme.as_deref(), &extra, !no_verify)?;
             Ok(0)
         }
-        Commands::Sim { command } => {
+        Commands::Sim { watch, command } => {
             let cfg = load_project_config(proj_dir, false)?;
+            let watch_name = cfg.watch_device_name();
+            let device = if watch {
+                &watch_name
+            } else {
+                &cfg.sim.device_name
+            };
             match command {
                 SimCommands::Setup {
                     device,
@@ -317,33 +342,22 @@ fn dispatch(cli: Cli) -> Result<i32, ForgeError> {
                     let model = model.as_deref().unwrap_or(&cfg.sim.device_model);
                     let runtime = runtime.as_deref().unwrap_or(&cfg.sim.ios_runtime);
                     sim_setup(&paths, dev, model, runtime, &x86sim_version)?;
+                    if cfg.has_watch_app() {
+                        watchos::sim_setup_watch(&cfg, &paths)?;
+                    }
                 }
                 SimCommands::Hub => sim_hub(&paths)?,
                 SimCommands::List => {
-                    sim_passthrough(&cfg, &paths, &["device".into(), "list".into()], false)?
+                    sim_passthrough(&cfg, &paths, &["device".into(), "list".into()], None)?
                 }
-                SimCommands::Start => {
-                    let start = [
-                        "start".into(),
-                        cfg.sim.device_name.clone(),
-                        "--wait".into(),
-                        "600".into(),
-                    ];
-                    sim_passthrough(&cfg, &paths, &start, false)?;
-                    // Booted is not ready: wait for the home screen so a screenshot works at once.
-                    sim_passthrough(
-                        &cfg,
-                        &paths,
-                        &["wait".into(), "home".into(), "600".into()],
-                        true,
-                    )?;
+                SimCommands::Start if watch => watchos::boot_pair(&cfg, &paths)?,
+                SimCommands::Start => boot_device(&paths, device)?,
+                SimCommands::Stop => {
+                    sim_passthrough(&cfg, &paths, &["stop".into(), device.clone()], None)?
                 }
-                SimCommands::Stop => sim_passthrough(
-                    &cfg,
-                    &paths,
-                    &["stop".into(), cfg.sim.device_name.clone()],
-                    false,
-                )?,
+                SimCommands::TestWatch { out, keep_running } => {
+                    watchos::sim_test_watch(&cfg, &paths, out.as_deref(), keep_running)?;
+                }
                 SimCommands::Test {
                     only_testing,
                     out,
@@ -358,7 +372,7 @@ fn dispatch(cli: Cli) -> Result<i32, ForgeError> {
                     )?;
                 }
                 SimCommands::Screenshot { output } => {
-                    sim_passthrough(&cfg, &paths, &["screenshot".into(), output], true)?;
+                    sim_passthrough(&cfg, &paths, &["screenshot".into(), output], Some(device))?;
                 }
                 SimCommands::Ui { args } => {
                     if args.is_empty() {
@@ -366,7 +380,7 @@ fn dispatch(cli: Cli) -> Result<i32, ForgeError> {
                             "Provide an x86sim UI subcommand, e.g. `iosforge sim ui snapshot`.",
                         ));
                     }
-                    sim_passthrough(&cfg, &paths, &args, true)?;
+                    sim_passthrough(&cfg, &paths, &args, Some(device))?;
                 }
             }
             Ok(0)

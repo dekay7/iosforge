@@ -11,6 +11,7 @@ use crate::error::Result;
 use crate::paths::ForgePaths;
 use crate::simulator::sim_test;
 use crate::util::{info, ok, run_cmd, sha256_hex, warn, with_log};
+use crate::watchos::sim_test_watch;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BranchWatchStatus {
@@ -48,17 +49,23 @@ fn test_checkout(
 ) -> Result<bool> {
     let cfg = load_project_config(Some(work), false)?;
     let checked = run_check(&cfg, paths)?;
-    if skip_sim || (cfg.sim.test_bundles.is_empty() && cfg.sim.package_test_targets.is_empty()) {
+    let phone_tests = !cfg.sim.test_bundles.is_empty() || !cfg.sim.package_test_targets.is_empty();
+    if skip_sim || !(phone_tests || cfg.has_watch_app()) {
         return Ok(checked);
     }
     // The settings that shape the test run count as much as the app's files.
-    let settings = serde_json::to_string(&(&cfg.build, &cfg.sim)).unwrap_or_default();
+    let settings = serde_json::to_string(&(&cfg.build, &cfg.sim, &cfg.watchos)).unwrap_or_default();
     let tree_hash = compute_app_tree_hash(work, &cfg.watch.watch_paths)?;
     let marker = cache_dir.join(&sha256_hex(format!("{tree_hash}{settings}").as_bytes())[..40]);
     if marker.exists() {
         info("The same app and test settings already passed, so the simulator is not needed.");
     } else {
-        sim_test(&cfg, paths, None, None, false)?;
+        if phone_tests {
+            sim_test(&cfg, paths, None, None, false)?;
+        }
+        if cfg.has_watch_app() {
+            sim_test_watch(&cfg, paths, None, false)?;
+        }
         std::fs::write(&marker, b"")?;
     }
     Ok(true)

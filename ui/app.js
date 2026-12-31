@@ -325,7 +325,7 @@
           <div class="row">
             <div class="row-main">
               <div class="row-title">Build</div>
-              <div class="row-sub">Scheme <span class="mono">${esc(p.scheme)}</span> with XcodeGen and xtool</div>
+              <div class="row-sub">Scheme <span class="mono">${esc(p.scheme)}</span> with XcodeGen and ${p.watch_scheme ? 'the Watch build tools' : 'xtool'}</div>
             </div>
             <div class="row-right">
               ${stageStatusHtml(stages.build)}
@@ -344,6 +344,19 @@
               <button class="btn btn-sm" data-job="sim_test">Run</button>
             </div>
           </div>
+
+          ${p.watch_scheme ? `
+          <div class="row">
+            <div class="row-main">
+              <div class="row-title">Apple Watch</div>
+              <div class="row-sub"><span class="mono">${esc(p.watch_app)}</span> on <span class="mono">${esc(p.watch_device_name)}</span>, paired with the iPhone</div>
+            </div>
+            <div class="row-right">
+              ${stageStatusHtml(stages.watch)}
+              <button class="btn btn-sm" data-job="build" data-target="watch-device">Build</button>
+              <button class="btn btn-sm" data-job="sim_test_watch">Test</button>
+            </div>
+          </div>` : ''}
 
           <div class="row">
             <div class="row-main">

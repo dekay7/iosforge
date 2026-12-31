@@ -8,6 +8,7 @@ use serde_norway::{Mapping, Value};
 
 use crate::config::{
     slugify, BuildConfig, CheckConfig, DeployConfig, ProjectConfig, SimulatorConfig, WatchConfig,
+    WatchosConfig,
 };
 
 /// Frameworks that do not exist on Linux. A package importing one cannot run `swift test` here.
@@ -332,6 +333,18 @@ pub fn detect_project_config(root: &Path) -> ProjectConfig {
         }
     }
 
+    let mut watch_apps = targets
+        .iter()
+        .filter(|(_, t)| {
+            kind(t) == "application"
+                && t.get("platform").and_then(scalar).as_deref() == Some("watchOS")
+        })
+        .map(|(n, t)| {
+            let product = t.get("productName").and_then(scalar);
+            (n.clone(), product.unwrap_or_else(|| n.clone()))
+        });
+    let (watch_scheme, watch_app_name) = watch_apps.next().unwrap_or_default();
+
     let mut test_bundles: Vec<String> = targets
         .iter()
         .filter(|(n, t)| is_test(n, t) && on_ios(t))
@@ -439,6 +452,11 @@ pub fn detect_project_config(root: &Path) -> ProjectConfig {
             package_test_targets,
             ..SimulatorConfig::default()
         },
+        watchos: WatchosConfig {
+            scheme: watch_scheme,
+            app_name: watch_app_name,
+            ..WatchosConfig::default()
+        },
         watch: WatchConfig {
             watch_paths,
             ..WatchConfig::default()
@@ -501,6 +519,7 @@ targets:
     sources: [{ path: Sky }]
     dependencies: [{ package: SkyCore }, { package: SkyUI }, { target: SkyWidgets }]
     settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID) } }
+  SkyWatch: { type: application, platform: watchOS, sources: [SkyWatch] }
   SkyTests: { type: bundle.unit-test, platform: iOS, sources: SkyTests }
   SkyFlowTests: { type: bundle.ui-testing, platform: iOS }
 "#,
@@ -511,7 +530,7 @@ targets:
             "Configs/Base.xcconfig",
             "ORG = real\nTEAM = ABCDE12345\n",
         );
-        for dir in ["Sky", "SkyWidgets", "SkyTests"] {
+        for dir in ["Sky", "SkyWidgets", "SkyTests", "SkyWatch"] {
             write(root, &format!("{dir}/A.swift"), "");
         }
         package(
@@ -527,6 +546,9 @@ targets:
         assert_eq!(cfg.build.expected_plugins, ["SkyWidgets.appex"]);
         assert_eq!(cfg.check.swift_packages, ["Packages/SkyCore"]);
         assert_eq!(cfg.sim.test_bundles, ["SkyTests"]);
+        assert_eq!(cfg.watch_app_name(), "SkyWatch");
+        assert_eq!(cfg.effective_app_name(), "Sky");
+        assert!(cfg.watch.watch_paths.contains(&"SkyWatch".to_string()));
         assert_eq!(
             cfg.sim.package_test_targets["SkyUITests"],
             "Packages/SkyUI/Tests/SkyUITests"

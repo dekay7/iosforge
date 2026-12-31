@@ -334,7 +334,24 @@ pub fn render_deploy_workflow(
     app_name: &str,
     swift_packages: &[String],
     export_options: &str,
+    watch_app_name: &str,
 ) -> String {
+    // App Store Connect refuses a Watch app whose version differs from its iPhone app.
+    let watch_check = if watch_app_name.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"          WATCH="build/{name}.xcarchive/Products/Applications/{app_name}.app/Watch/{watch_app_name}.app/Info.plist"
+          test -f "$WATCH" || {{ echo "The Watch app is missing from the archive" >&2; exit 1; }}
+          for KEY in CFBundleVersion CFBundleShortVersionString; do
+            if [ "$(plutil -extract $KEY raw "$WATCH")" != "$(plutil -extract $KEY raw "$PLIST")" ]; then
+              echo "The Watch app's $KEY differs from the iPhone app's" >&2
+              exit 1
+            fi
+          done
+"#
+        )
+    };
     // Without a package that runs on Linux there is nothing to test before the Mac build.
     let (core_job, needs) = if swift_packages.is_empty() {
         (String::new(), "")
@@ -466,7 +483,7 @@ jobs:
             echo "CFBundleVersion $BUILD does not equal run number $BUILD_NUMBER" >&2
             exit 1
           fi
-
+{watch_check}
       - name: Export and upload to TestFlight
         env:
           ASC_KEY_ID: ${{{{ secrets.ASC_KEY_ID }}}}

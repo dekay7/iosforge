@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::detect::detect_project_config;
 use crate::error::{ForgeError, Result};
-use crate::paths::{DEFAULT_DEVICE_MODEL, DEFAULT_IOS_RUNTIME};
+use crate::paths::{
+    DEFAULT_DEVICE_MODEL, DEFAULT_IOS_RUNTIME, DEFAULT_WATCHOS_RUNTIME, DEFAULT_WATCH_MODEL,
+};
 
 pub const CONFIG_FILENAME: &str = "iosforge.toml";
 
@@ -98,6 +100,48 @@ impl Default for SimulatorConfig {
     }
 }
 
+/// The project's Apple Watch app. `[watch]` was taken: it is the commit watcher.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchosConfig {
+    /// Scheme that builds the Watch app alone. Empty means the project has no Watch app.
+    #[serde(default)]
+    pub scheme: String,
+    /// Default: the scheme's name.
+    #[serde(default)]
+    pub app_name: String,
+    /// Default: the simulated iPhone's name with `-watch` added.
+    #[serde(default)]
+    pub device_name: String,
+    #[serde(default = "default_watch_model")]
+    pub device_model: String,
+    #[serde(default = "default_watchos_runtime")]
+    pub runtime: String,
+    /// Command run after both apps launched, with {phone}, {watch}, {app}, {watch_app} and {out}.
+    #[serde(default)]
+    pub test_command: String,
+}
+
+fn default_watch_model() -> String {
+    DEFAULT_WATCH_MODEL.to_string()
+}
+fn default_watchos_runtime() -> String {
+    DEFAULT_WATCHOS_RUNTIME.to_string()
+}
+
+impl Default for WatchosConfig {
+    fn default() -> Self {
+        Self {
+            scheme: String::new(),
+            app_name: String::new(),
+            device_name: String::new(),
+            device_model: default_watch_model(),
+            runtime: default_watchos_runtime(),
+            test_command: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WatchConfig {
@@ -173,11 +217,32 @@ pub struct ProjectConfig {
     pub check: CheckConfig,
     pub build: BuildConfig,
     pub sim: SimulatorConfig,
+    pub watchos: WatchosConfig,
     pub watch: WatchConfig,
     pub deploy: DeployConfig,
 }
 
 impl ProjectConfig {
+    pub fn has_watch_app(&self) -> bool {
+        !self.watchos.scheme.is_empty()
+    }
+
+    pub fn watch_app_name(&self) -> &str {
+        if self.watchos.app_name.is_empty() {
+            &self.watchos.scheme
+        } else {
+            &self.watchos.app_name
+        }
+    }
+
+    pub fn watch_device_name(&self) -> String {
+        if self.watchos.device_name.is_empty() {
+            format!("{}-watch", self.sim.device_name)
+        } else {
+            self.watchos.device_name.clone()
+        }
+    }
+
     pub fn effective_scheme(&self) -> &str {
         if self.build.scheme.is_empty() {
             &self.name
@@ -214,6 +279,8 @@ struct RawToml {
     build: BuildConfig,
     #[serde(default)]
     simulator: SimulatorConfig,
+    #[serde(default)]
+    watchos: WatchosConfig,
     #[serde(default)]
     watch: WatchConfig,
     #[serde(default)]
@@ -322,6 +389,7 @@ pub fn load_project_config(start: Option<&Path>, require_file: bool) -> Result<P
         check: raw.check,
         build,
         sim,
+        watchos: raw.watchos,
         watch: raw.watch,
         deploy,
     })
@@ -395,6 +463,24 @@ pub fn render_config_toml(cfg: &ProjectConfig) -> String {
         }
     }
 
+    if cfg.has_watch_app() {
+        lines.extend([
+            String::new(),
+            "[watchos]".to_string(),
+            format!("scheme = {}", toml_str(&cfg.watchos.scheme)),
+            format!("app_name = {}", toml_str(cfg.watch_app_name())),
+            format!("device_name = {}", toml_str(&cfg.watch_device_name())),
+            format!("device_model = {}", toml_str(&cfg.watchos.device_model)),
+            format!("runtime = {}", toml_str(&cfg.watchos.runtime)),
+        ]);
+        if !cfg.watchos.test_command.is_empty() {
+            lines.push(format!(
+                "test_command = {}",
+                toml_str(&cfg.watchos.test_command)
+            ));
+        }
+    }
+
     lines.extend([
         String::new(),
         "[watch]".to_string(),
@@ -435,6 +521,10 @@ mod tests {
             "Packages/DemoShared/Tests/DemoSharedTests".into(),
         );
         cfg.deploy.team_id = "ABCDE12345".into();
+        cfg.sim.device_name = "demo".into();
+        assert!(!render_config_toml(&cfg).contains("[watchos]"));
+        cfg.watchos.scheme = "DemoWatch".into();
+        cfg.watchos.test_command = "check {watch}".into();
 
         std::fs::write(tmp.path().join(CONFIG_FILENAME), render_config_toml(&cfg)).unwrap();
         let loaded = load_project_config(Some(tmp.path()), true).unwrap();
@@ -453,6 +543,9 @@ mod tests {
             Some("Packages/DemoShared/Tests/DemoSharedTests")
         );
         assert_eq!(loaded.deploy.team_id, "ABCDE12345");
+        assert_eq!(loaded.watch_app_name(), "DemoWatch");
+        assert_eq!(loaded.watch_device_name(), "demo-watch");
+        assert_eq!(loaded.watchos.test_command, "check {watch}");
     }
 
     #[test]

@@ -9,6 +9,7 @@ Build, simulate, test, and deploy iOS apps from **Linux** and **Windows (WSL 2)*
 - **Project scaffolding and adoption (`iosforge init` / `iosforge adopt`):** Creates a ready-to-build SwiftUI app with a Linux-testable Swift core package, unit tests, and GitHub Actions TestFlight workflows.
 - **Local builds and bundle checks (`iosforge check`, `iosforge build`):** Runs fast native Swift package tests and compiles `.app` bundles with post-build `Info.plist` and extension verification.
 - **Simulated iPhone on Linux and WSL (`iosforge sim`):** Boots Apple's iOS simulator via [x86Sim](https://github.com/x86sim/x86sim), runs `XCTest` suites and UI tests, captures screenshots, and serves the interactive simulator hub at `http://127.0.0.1:7380`.
+- **Apple Watch apps:** Builds a Watch app on its own or inside its iPhone app, tests both on a paired simulated iPhone and Watch, and checks the Watch app before a TestFlight upload.
 - **Automatic background test runner (`iosforge watch`):** Watches local git branches on a timer and skips redundant simulator runs when app code has not changed.
 - **Safe signing and TestFlight deploys (`iosforge signing`, `iosforge deploy`):** Generates keys and CSRs locally, stores reusable certificates and App Store Connect API keys in GitHub Secrets, blocks accidental secret commits, and ships signed Release archives to TestFlight on GitHub's macOS runner.
 
@@ -86,6 +87,18 @@ iosforge setup --xcode ~/Downloads/Xcode_27.xip
 iosforge sim setup
 ```
 
+### Projects with an Apple Watch App
+
+The iPhone build tools have no watchOS SDK, so these projects use a second set of tools made from the same Xcode download (about 20 GB while installing, 8 GB after, plus 14 GB for the simulated Watch):
+
+```bash
+iosforge setup --watchos --xcode ~/Downloads/Xcode_27.xip
+iosforge sim setup            # also creates a simulated Watch, paired with the iPhone
+iosforge sim test-watch       # opens and tests both apps
+```
+
+See [Apple Watch Apps](docs/WATCHOS.md).
+
 ### Create and Run Your First iOS App
 
 ```bash
@@ -116,13 +129,16 @@ iosforge adopt --with-workflows
 | `iosforge key [--reset]` | Shows the web sign-in key, or replaces it and signs everyone out |
 | `iosforge doctor [--json]` | Checks OS, disk, overlayfs, Swift, XcodeGen, xtool, Xcode SDK, x86Sim, `gh`, signing crypto, and project config |
 | `iosforge setup [--xcode <file.xip>]` | Installs pinned Swift, xtool, XcodeGen, and (optionally) the slim Xcode SDK |
+| `iosforge setup --watchos --xcode <file.xip>` | Installs the build tools for projects with an Apple Watch app |
 | `iosforge init [dir]` | Scaffolds a new iOS app (`iosforge.toml`, `project.yml`, SwiftUI app, Core package, XCTests, GitHub Actions) |
 | `iosforge adopt [dir] [--with-workflows]` | Adds `iosforge.toml` (and optionally CI and TestFlight workflows) to an existing iOS repository |
 | `iosforge check` | Runs configured guard commands and `swift test` on pure-Swift packages |
-| `iosforge build [--target simulator\|device]` | Runs XcodeGen and `xtool dev build`, then verifies the built `.app` bundle |
+| `iosforge build [--target simulator\|device\|watch-simulator\|watch-device]` | Runs XcodeGen and builds the app, then verifies the `.app` bundle, including a Watch app inside it |
 | `iosforge sim setup` | Installs `x86Sim`, fetches the iOS runtime and test platform, and creates a simulated iPhone |
 | `iosforge sim hub` | Starts the `x86Sim` web UI at `http://127.0.0.1:7380` (works from Windows browsers via WSL 2) |
 | `iosforge sim test [--only-testing ...]` | Builds the rig scheme, boots the simulator, runs XCTest bundles and UI tests, and shuts down cleanly. Fails if a filter matches no test |
+| `iosforge sim test-watch [--keep-running]` | Installs the iPhone and Watch apps on a paired iPhone and Watch, checks that both stay open, and runs the project's Watch test |
+| `iosforge sim --watch start\|stop\|screenshot\|ui` | The same simulator commands for the Watch. `start` also boots its iPhone |
 | `iosforge sim ui <args...>` | Drives the simulator (`snapshot`, `tap`, `set-value`, `privacy grant ...`, `launch`) |
 | `iosforge sim screenshot <out.png>` | Captures a screenshot from the running simulator |
 | `iosforge watch install\|run\|status` | Runs automated checks and cached simulator tests on every new local branch commit. A failure is retried once; `watch run --retry-failed` tries again |
@@ -137,6 +153,7 @@ iosforge adopt --with-workflows
 
 - [Getting Started (Linux and Windows)](docs/GETTING_STARTED.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Apple Watch Apps](docs/WATCHOS.md)
 - [Signing and TestFlight Deployment](docs/SIGNING_AND_DEPLOY.md)
 - [Security](docs/SECURITY.md)
 - [Troubleshooting and Known Limitations](docs/TROUBLESHOOTING.md)

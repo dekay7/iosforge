@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{load_project_config, CONFIG_FILENAME};
 use crate::paths::{detect_host, ForgePaths};
 use crate::util::run_cmd;
+use crate::watchos;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CheckResult {
@@ -376,6 +377,34 @@ pub fn run_doctor(paths: &ForgePaths, project_dir: Option<&Path>) -> Vec<CheckRe
             "not installed",
             "Run `iosforge sim setup`",
         ));
+    }
+
+    // The Watch, for projects that have an app for it
+    if let Some(cfg) = load_project_config(project_dir, false)
+        .ok()
+        .filter(|cfg| cfg.has_watch_app())
+    {
+        results.push(if watchos::tools_installed(paths) {
+            CheckResult::new("Watch build tools", "ready", "watchOS SDK installed", "")
+        } else {
+            CheckResult::new(
+                "Watch build tools",
+                "missing",
+                "needed because this project has a Watch app",
+                "Run `iosforge setup --watchos --xcode <Xcode.xip>`",
+            )
+        });
+        let watch = cfg.watch_device_name();
+        results.push(if watchos::watch_device_exists(&cfg, paths) {
+            CheckResult::new("Simulated Watch", "ready", watch, "")
+        } else {
+            CheckResult::new(
+                "Simulated Watch",
+                "missing",
+                format!("'{watch}' does not exist"),
+                "Run `iosforge sim setup`",
+            )
+        });
     }
 
     // 10. Signing crypto

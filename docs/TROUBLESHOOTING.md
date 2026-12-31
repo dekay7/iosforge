@@ -24,6 +24,9 @@ pct set <ctid> --dev0 /dev/dri/renderD128,mode=0666
 ### Using a Custom Toolchain Directory
 If you already have a compatible Swift, `xtool`, `XcodeGen`, and `x86Sim` toolchain installed in another directory, point `iosforge` to it with `IOSFORGE_HOME=/path/to/toolchain` or `--home /path/to/toolchain`.
 
+### `unable to find sdk 'watchos'`
+The project has a Watch app that `iosforge.toml` does not mention. Add its scheme under `[watchos]`, see [Apple Watch Apps](WATCHOS.md).
+
 ### `unknown field` in `iosforge.toml`
 A setting is misspelled or in the wrong section. The message lists the valid names. Versions up to 0.3.0 ignored such settings.
 

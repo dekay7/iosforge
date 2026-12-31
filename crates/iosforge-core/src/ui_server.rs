@@ -303,6 +303,9 @@ impl ForgeUIState {
                 "check_commands": cfg.check.commands,
                 "device_name": cfg.sim.device_name,
                 "device_model": cfg.sim.device_model,
+                "watch_app": cfg.watch_app_name(),
+                "watch_scheme": cfg.watchos.scheme,
+                "watch_device_name": cfg.watch_device_name(),
                 "test_bundles": cfg.sim.test_bundles,
                 "package_test_targets": cfg.sim.package_test_targets,
                 "ui_test_command": cfg.sim.ui_test_command,
@@ -726,7 +729,10 @@ fn build_job_args(
                 .get("target")
                 .and_then(|v| v.as_str())
                 .unwrap_or("simulator");
-            if !matches!(target, "simulator" | "device") {
+            if !matches!(
+                target,
+                "simulator" | "device" | "watch-simulator" | "watch-device"
+            ) {
                 return Err(ForgeError::new("Invalid build target"));
             }
             args.extend(["build".into(), "--target".into(), target.into()]);
@@ -748,6 +754,11 @@ fn build_job_args(
                 args.push("--keep-running".into());
             }
             Ok((args, "Simulator Tests".to_string(), Some("sim".to_string())))
+        }
+        "sim_test_watch" => {
+            args.extend(["sim".into(), "test-watch".into()]);
+            let stage = Some("watch".to_string());
+            Ok((args, "Watch Tests".to_string(), stage))
         }
         "sim_start" => {
             args.extend(["sim".into(), "start".into()]);
